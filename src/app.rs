@@ -21,6 +21,7 @@ use crate::certs::{self, LocalCertificate, LocalPrivateKey};
 use crate::error::AppError;
 use crate::fonts;
 use crate::icons;
+use crate::kit;
 use crate::mqtt::{
     self, Connection, ConnectionConfig, ConnectionState, EventSink, LastWill, MqttEvent,
     MqttVersion, ReceivedMessage,
@@ -34,6 +35,7 @@ use crate::trace_export;
 use crate::validators::{topic_matches, validate_client_id};
 
 mod cli_dialog;
+mod kit_view;
 mod settings_view;
 mod shadows;
 mod simulator;
@@ -52,6 +54,8 @@ enum View {
     Client,
     Shadows,
     Simulator,
+    /// Connection kits (only while connected).
+    Kit,
     Settings,
 }
 
@@ -335,6 +339,10 @@ pub struct MqttApp {
     connected_as: Option<(String, String)>,
 
     subscriptions: Vec<String>,
+    /// Each subscription made in this session, with its QoS and User Properties (for kits).
+    subscription_details: Vec<kit::KitSubscription>,
+    /// The settings the current connection was made with (for kits). Memory only.
+    session_config: Option<ConnectionConfig>,
     subscribe_qos: u8,
     publish_qos: u8,
     publish_retain: bool,
@@ -361,6 +369,7 @@ pub struct MqttApp {
     sim: SimState,
     live: LiveState,
     shadow: ShadowState,
+    kit: kit_view::KitState,
 
     provision: Option<ProvisionDialog>,
     /// Where the current view's columns end (screen y), so their last cards end level.
@@ -412,6 +421,8 @@ impl MqttApp {
             connection_error: None,
             connected_as: None,
             subscriptions: Vec::new(),
+            subscription_details: Vec::new(),
+            session_config: None,
             subscribe_qos: 1,
             publish_qos: 1,
             publish_retain: false,
@@ -432,6 +443,7 @@ impl MqttApp {
             sim: SimState::default(),
             live: LiveState::default(),
             shadow: ShadowState::default(),
+            kit: kit_view::KitState::default(),
             provision: None,
             column_bottom: 0.0,
             cli: None,
@@ -620,11 +632,14 @@ impl MqttApp {
         });
 
         let (endpoint, client_id) = (config.endpoint.clone(), config.client_id.clone());
+        let snapshot = config.clone();
         match self.start_connection(id, config, sink) {
             Ok(conn) => {
                 self.connection = Some(conn);
                 self.connected_as = Some((endpoint, client_id));
+                self.session_config = Some(snapshot);
                 self.subscriptions.clear();
+                self.subscription_details.clear();
                 self.live = LiveState::default();
             }
             Err(e) => {
@@ -878,9 +893,15 @@ impl MqttApp {
                     ConnectionState::Disconnected | ConnectionState::Error
                 ) {
                     self.connection = None;
+                    self.session_config = None;
                     self.subscriptions.clear();
+                    self.subscription_details.clear();
                     self.live = LiveState::default();
                     self.show_conn_details = false;
+                    // The kit view needs a live session.
+                    if self.settings.view == View::Kit {
+                        self.settings.view = View::Client;
+                    }
                 }
             }
             MqttEvent::Packet(entry) => {
@@ -1040,6 +1061,108 @@ impl MqttApp {
         }
     }
 
+    /// Loads certificate and private key files dropped on the window, telling them apart by
+    /// their contents (the console's file names vary). The Amazon root CA and public keys,
+    /// which come in the same download, are skipped.
+    fn load_dropped_files(&mut self, ctx: &egui::Context) {
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_owned())
+                .collect()
+        });
+        if dropped.is_empty() {
+            return;
+        }
+        if self.state.is_active() {
+            self.action_error = Some(AppError::configuration(
+                "Disconnect to change the certificate or private key",
+            ));
+            return;
+        }
+        let mut loaded = Vec::new();
+        let mut skipped = Vec::new();
+        for path in dropped {
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            match classify_dropped(&path) {
+                Dropped::Certificate => {
+                    self.load_certificate(&path);
+                    loaded.push(format!("certificate {name}"));
+                }
+                Dropped::PrivateKey => {
+                    self.load_private_key(&path);
+                    loaded.push(format!("private key {name}"));
+                }
+                Dropped::RootCa => skipped.push(format!("{name} (the Amazon root CA, built in)")),
+                Dropped::PublicKey => skipped.push(format!("{name} (a public key, not needed)")),
+                Dropped::Other => skipped.push(format!("{name} (not a certificate or key)")),
+            }
+        }
+        let mut notice = String::new();
+        if !loaded.is_empty() {
+            notice.push_str(&format!("Loaded {}.", loaded.join(" and ")));
+        }
+        if !skipped.is_empty() {
+            if !notice.is_empty() {
+                notice.push(' ');
+            }
+            notice.push_str(&format!("Skipped {}.", skipped.join(", ")));
+        }
+        self.notice = Some(notice);
+        if self.settings.view != View::Shadows {
+            self.settings.view = View::Client;
+        }
+    }
+
+    /// While files are dragged over the window, says what dropping them does.
+    fn paint_drop_overlay(&self, ctx: &egui::Context) {
+        if ctx.input(|i| i.raw.hovered_files.is_empty()) {
+            return;
+        }
+        let p = Palette::from(theme::tokens(ctx).colors(ctx.theme()));
+        let rect = ctx.content_rect().shrink(12.0);
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::unique("drop_overlay"),
+        ));
+        painter.rect_filled(rect, egui::CornerRadius::same(12), p.glass_strong);
+        painter.rect_stroke(
+            rect.shrink(6.0),
+            egui::CornerRadius::same(10),
+            egui::Stroke::new(2.0, p.accent),
+            egui::StrokeKind::Inside,
+        );
+        let (title, detail) = if self.state.is_active() {
+            (
+                "Disconnect first",
+                "The certificate and key can't change while connected.",
+            )
+        } else {
+            (
+                "Drop to load the certificate and private key",
+                "Drop the files from the AWS IoT console download, together or one at a time.",
+            )
+        };
+        painter.text(
+            rect.center() - egui::vec2(0.0, 12.0),
+            egui::Align2::CENTER_CENTER,
+            title,
+            egui::FontId::new(20.0, egui::FontFamily::Name(fonts::SEMIBOLD.into())),
+            p.text,
+        );
+        painter.text(
+            rect.center() + egui::vec2(0.0, 16.0),
+            egui::Align2::CENTER_CENTER,
+            detail,
+            egui::FontId::proportional(13.0),
+            p.muted,
+        );
+    }
+
     fn load_certificate(&mut self, path: &Path) {
         self.settings.cert_path = Some(path.to_owned());
         self.cert = Some(certs::read_file(path).and_then(|b| certs::parse_certificate(&b)));
@@ -1068,7 +1191,8 @@ impl MqttApp {
                 theme::brand_mark(ui);
 
                 let bottom = if self.logging_enabled() { 2.0 } else { 1.0 };
-                let views = 3.0;
+                let connected = self.state == ConnectionState::Connected;
+                let views = if connected { 4.0 } else { 3.0 };
                 let group = |n: f32| n * ITEM + (n - 1.0) * SPACING;
                 // Center the views in the space between the mark and the bottom group.
                 let free = ui.available_height() - group(bottom) - group(views);
@@ -1076,11 +1200,23 @@ impl MqttApp {
                 for (view, icon, label) in [
                     (View::Client, NavIcon::Terminal, "Client"),
                     (View::Shadows, NavIcon::Shadow, "Shadows"),
-                    (View::Simulator, NavIcon::Bug, "Policy simulator"),
+                    (View::Simulator, NavIcon::Lock, "Policy simulator"),
                 ] {
                     if theme::nav_item(ui, icon, label, self.settings.view == view).clicked() {
                         self.settings.view = view;
                     }
+                }
+                // Kits mirror the live session, so they're only offered while connected.
+                if connected
+                    && theme::nav_item(
+                        ui,
+                        NavIcon::Code,
+                        "Connection kit",
+                        self.settings.view == View::Kit,
+                    )
+                    .clicked()
+                {
+                    self.settings.view = View::Kit;
                 }
                 let free = ui.available_height() - group(bottom);
                 ui.add_space((free - SPACING).max(SPACING));
@@ -1110,6 +1246,7 @@ impl MqttApp {
             View::Client => "Client",
             View::Shadows => "Shadows",
             View::Simulator => "Policy simulator",
+            View::Kit => "Connection kit",
             View::Settings => "Settings",
         };
         ui.horizontal(|ui| {
@@ -1594,6 +1731,7 @@ impl MqttApp {
         }
         if let (Some(filter), Some(connection)) = (unsubscribe, &self.connection) {
             self.subscriptions.retain(|s| s != &filter);
+            self.subscription_details.retain(|s| s.filter != filter);
             let props = to_send(&self.settings.subscription_user_properties);
             if let Err(e) = connection.unsubscribe(&filter, &props) {
                 self.action_error = Some(e);
@@ -2109,6 +2247,13 @@ impl MqttApp {
         match connection.subscribe(&filter, self.subscribe_qos, &props) {
             Ok(()) => {
                 self.action_error = None;
+                // Resubscribing replaces the earlier QoS and properties, as on the broker.
+                self.subscription_details.retain(|s| s.filter != filter);
+                self.subscription_details.push(kit::KitSubscription {
+                    filter: filter.clone(),
+                    qos: self.subscribe_qos,
+                    user_properties: props.clone(),
+                });
                 if !self.subscriptions.contains(&filter) {
                     self.subscriptions.push(filter);
                 }
@@ -2578,12 +2723,14 @@ impl MqttApp {
             self.load_from_aws(&ctx);
         }
         self.drain_messages(&ctx);
+        self.load_dropped_files(&ctx);
         self.expire_shadow_requests();
         theme::set_window_opacity(&ctx, self.settings.window_opacity);
         theme::paint_background(&ctx);
         self.provision_dialog(&ctx);
         self.cli_dialog(&ctx);
         theme::paint_toast(&ctx);
+        self.paint_drop_overlay(&ctx);
 
         let gap = theme::tokens(&ctx).metrics.gap;
         let g = gap as i8;
@@ -2639,6 +2786,11 @@ impl MqttApp {
                     .frame(content)
                     .show(ui, |ui| self.settings_view(ui));
             }
+            View::Kit => {
+                egui::CentralPanel::no_frame()
+                    .frame(content)
+                    .show(ui, |ui| self.kit_view(ui));
+            }
             View::Client => {
                 egui::Panel::left("sidebar")
                     .resizable(true)
@@ -2664,6 +2816,38 @@ impl MqttApp {
             }
         }
     }
+}
+
+/// What a dropped file contains.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Dropped {
+    Certificate,
+    PrivateKey,
+    RootCa,
+    PublicKey,
+    Other,
+}
+
+/// Tells a dropped file's kind from its PEM contents.
+fn classify_dropped(path: &Path) -> Dropped {
+    let Ok(bytes) = certs::read_file(path) else {
+        return Dropped::Other;
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    if text.contains("PRIVATE KEY-----") {
+        return Dropped::PrivateKey;
+    }
+    if text.contains("-----BEGIN PUBLIC KEY-----") {
+        return Dropped::PublicKey;
+    }
+    if text.contains("-----BEGIN CERTIFICATE-----") {
+        return match certs::parse_certificate(&bytes) {
+            Ok(cert) if cert.subject.contains("Amazon Root CA") => Dropped::RootCa,
+            Ok(_) => Dropped::Certificate,
+            Err(_) => Dropped::Other,
+        };
+    }
+    Dropped::Other
 }
 
 /// User Properties to send: rows with an empty name are left out.
@@ -3154,6 +3338,7 @@ mod tests {
                     app.nav_rail(ui);
                     app.view_header(ui);
                     app.settings_view(ui);
+                    app.kit_view(ui);
                     app.shadows_view(ui);
                     app.simulator_view(ui);
                     app.sidebar(ui);

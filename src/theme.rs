@@ -640,10 +640,12 @@ pub fn rail_frame(ui: &egui::Ui) -> egui::Frame {
 pub enum NavIcon {
     /// The MQTT client: a terminal window.
     Terminal,
-    /// Device shadows: a shape and its shadow.
+    /// Device shadows: a person and their shadow.
     Shadow,
-    /// The policy simulator: a bug, for debugging policies.
-    Bug,
+    /// The policy simulator: a padlock under a magnifying glass, for testing access.
+    Lock,
+    /// Connection kits: code brackets.
+    Code,
     /// Logs: lines of a list.
     Logs,
     /// Settings: a cog.
@@ -671,50 +673,79 @@ pub fn paint_nav_icon(painter: &egui::Painter, c: Pos2, icon: NavIcon, color: Co
             painter.line_segment([p + Vec2::new(6.0, 6.0), p + Vec2::new(11.0, 6.0)], stroke);
         }
         NavIcon::Shadow => {
-            // The shadow, offset down and right, then the object in front of it.
-            let object = Rect::from_center_size(c - Vec2::splat(2.0), Vec2::splat(13.0));
-            let shadow = object.translate(Vec2::splat(4.5));
-            painter.rect_filled(shadow, CornerRadius::same(3), color.gamma_multiply(0.35));
-            painter.rect_filled(object, CornerRadius::same(3), color.gamma_multiply(0.15));
-            painter.rect_stroke(
-                object,
-                CornerRadius::same(3),
-                stroke,
-                egui::StrokeKind::Middle,
-            );
+            // A person (head and shoulders), with their shadow offset down and right.
+            let person = |offset: Vec2| {
+                let head = c + offset + Vec2::new(0.0, -5.0);
+                let shoulders = Rect::from_min_max(
+                    c + offset + Vec2::new(-6.5, 0.5),
+                    c + offset + Vec2::new(6.5, 8.0),
+                );
+                (head, shoulders)
+            };
+            let round = CornerRadius {
+                nw: 6,
+                ne: 6,
+                sw: 1,
+                se: 1,
+            };
+            let (head, shoulders) = person(Vec2::new(-1.5, -1.0) + Vec2::splat(3.5));
+            let shadow = color.gamma_multiply(0.35);
+            painter.circle_filled(head, 3.4, shadow);
+            painter.rect_filled(shoulders, round, shadow);
+            let (head, shoulders) = person(Vec2::new(-1.5, -1.0));
+            painter.circle_stroke(head, 3.4, stroke);
+            painter.rect_stroke(shoulders, round, stroke, egui::StrokeKind::Middle);
         }
-        NavIcon::Bug => {
-            let body = Rect::from_center_size(c + Vec2::new(0.0, 2.0), Vec2::new(10.0, 13.0));
+        NavIcon::Lock => {
+            // A padlock, with a magnifying glass over its lower right corner.
+            let body = Rect::from_center_size(c + Vec2::new(-2.5, 2.0), Vec2::new(12.0, 9.5));
+            let top = body.center_top();
+            let shackle: Vec<Pos2> = std::iter::once(top + Vec2::new(-3.8, 0.0))
+                .chain((0..=12).map(|i| {
+                    let a = std::f32::consts::PI * (1.0 + i as f32 / 12.0);
+                    top + Vec2::new(0.0, -2.0) + Vec2::angled(a) * 3.8
+                }))
+                .chain(std::iter::once(top + Vec2::new(3.8, 0.0)))
+                .collect();
+            painter.add(Shape::line(shackle, stroke));
             painter.rect_stroke(
                 body,
-                CornerRadius::same(5),
+                CornerRadius::same(2),
                 stroke,
                 egui::StrokeKind::Middle,
             );
+            painter.circle_filled(body.center() + Vec2::new(0.0, -0.5), 1.3, color);
+            let lens = c + Vec2::new(5.0, 5.5);
+            painter.circle_stroke(lens, 3.4, stroke);
             painter.line_segment(
                 [
-                    body.center_top() + Vec2::new(0.0, 2.0),
-                    body.center_bottom(),
+                    lens + Vec2::angled(std::f32::consts::FRAC_PI_4) * 3.4,
+                    lens + Vec2::angled(std::f32::consts::FRAC_PI_4) * 6.4,
+                ],
+                Stroke::new(2.0, color),
+            );
+        }
+        NavIcon::Code => {
+            // "</>"
+            let left = [
+                Pos2::new(c.x - 4.5, c.y - 5.0),
+                Pos2::new(c.x - 9.0, c.y),
+                Pos2::new(c.x - 4.5, c.y + 5.0),
+            ];
+            let right = [
+                Pos2::new(c.x + 4.5, c.y - 5.0),
+                Pos2::new(c.x + 9.0, c.y),
+                Pos2::new(c.x + 4.5, c.y + 5.0),
+            ];
+            painter.add(Shape::line(left.to_vec(), stroke));
+            painter.add(Shape::line(right.to_vec(), stroke));
+            painter.line_segment(
+                [
+                    Pos2::new(c.x + 2.0, c.y - 7.0),
+                    Pos2::new(c.x - 2.0, c.y + 7.0),
                 ],
                 stroke,
             );
-            // Head and antennae.
-            let head = c + Vec2::new(0.0, -6.5);
-            painter.circle_stroke(head, 2.6, stroke);
-            for side in [-1.0_f32, 1.0] {
-                painter.line_segment(
-                    [
-                        head + Vec2::new(side * 1.6, -1.8),
-                        head + Vec2::new(side * 4.0, -4.2),
-                    ],
-                    stroke,
-                );
-                // Three legs a side.
-                for (dy, tilt) in [(-2.5_f32, -2.0_f32), (2.0, 0.0), (6.0, 2.0)] {
-                    let from = Pos2::new(c.x + side * 5.0, c.y + dy);
-                    painter.line_segment([from, from + Vec2::new(side * 4.0, tilt)], stroke);
-                }
-            }
         }
         NavIcon::Logs => {
             for i in 0..3 {

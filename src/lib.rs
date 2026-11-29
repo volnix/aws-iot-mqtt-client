@@ -10,6 +10,7 @@ pub mod cli_export;
 pub mod error;
 pub mod fonts;
 pub mod icons;
+pub mod kit;
 pub mod mqtt;
 pub mod packet_log;
 pub mod paths;

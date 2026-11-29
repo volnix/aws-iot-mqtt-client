@@ -1443,3 +1443,183 @@ fn settings_control_logging_certificates_and_transparency() {
     click(&mut h, "Record MQTT packets");
     h.get_by_label("Logs");
 }
+
+/// A file dropped on the test window.
+#[derive(Debug)]
+struct DroppedTestFile(std::path::PathBuf);
+
+impl egui::DroppedFile for DroppedTestFile {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
+fn drop_files(h: &mut Harness<'_, MqttApp>, paths: &[std::path::PathBuf]) {
+    for path in paths {
+        h.input_mut()
+            .dropped_files
+            .push(Arc::new(DroppedTestFile(path.clone())));
+    }
+    h.run_steps(2);
+}
+
+/// Dropping the AWS IoT console's download loads the certificate and key by their contents,
+/// and skips the root CA and public key. While connected, drops are refused.
+#[test]
+fn dropped_console_files_load_the_certificate_and_key() {
+    let rt = Arc::new(Runtime::new().unwrap());
+    let (port, roots) = broker::start(&rt, broker::Behavior::Accept);
+    let dir = tempfile::tempdir().unwrap();
+    let ck = rcgen::generate_simple_self_signed(vec!["device".into()]).unwrap();
+    // Names like the console's download; the app goes by contents, not names.
+    let cert = dir.path().join("abc123-certificate.pem.crt");
+    let key = dir.path().join("abc123-private.pem.key");
+    let public = dir.path().join("abc123-public.pem.key");
+    let root = dir.path().join("AmazonRootCA1.pem");
+    let notes = dir.path().join("notes.txt");
+    std::fs::write(&cert, ck.cert.pem()).unwrap();
+    std::fs::write(&key, ck.signing_key.serialize_pem()).unwrap();
+    std::fs::write(&public, ck.signing_key.public_key_pem()).unwrap();
+    std::fs::write(&root, crate::kit::AMAZON_ROOT_CA1).unwrap();
+    std::fs::write(&notes, "hello").unwrap();
+
+    let mut app = test_app(rt, &FakeAws::new(), roots, port);
+    app.settings.mode = IdentityMode::ClientId;
+    app.settings.custom_client_id = "dropper".into();
+    let mut h = harness(app);
+    h.run_steps(2);
+    drop_files(
+        &mut h,
+        &[
+            root.clone(),
+            public.clone(),
+            key.clone(),
+            cert.clone(),
+            notes,
+        ],
+    );
+    assert!(matches!(h.state().cert, Some(Ok(_))));
+    assert!(matches!(h.state().key, Some(Ok(_))));
+    assert_eq!(
+        h.state().settings.cert_path.as_deref(),
+        Some(cert.as_path())
+    );
+    assert_eq!(h.state().settings.key_path.as_deref(), Some(key.as_path()));
+    let notice = h.state().notice.clone().unwrap();
+    for part in [
+        "Loaded private key abc123-private.pem.key and certificate abc123-certificate.pem.crt",
+        "AmazonRootCA1.pem (the Amazon root CA, built in)",
+        "abc123-public.pem.key (a public key, not needed)",
+        "notes.txt (not a certificate or key)",
+    ] {
+        assert!(notice.contains(part), "missing {part:?} in {notice}");
+    }
+
+    // The dropped files are enough to connect; then drops are refused.
+    click_button(&mut h, &format!("{} Connect", icons::PLUG));
+    wait_until(&mut h, "the connection", |a| {
+        a.state == ConnectionState::Connected
+    });
+    drop_files(&mut h, &[cert]);
+    assert!(h
+        .state()
+        .action_error
+        .as_ref()
+        .unwrap()
+        .message
+        .contains("Disconnect to change"));
+}
+
+/// The Connection kit appears in the rail only while connected, mirrors the session (with
+/// each subscription's QoS and properties), and saves a kit per language.
+#[test]
+fn connection_kits_mirror_the_session_and_save() {
+    let rt = Arc::new(Runtime::new().unwrap());
+    let (port, roots) = broker::start(&rt, broker::Behavior::Accept);
+    let dir = tempfile::tempdir().unwrap();
+    let ck = rcgen::generate_simple_self_signed(vec!["c".into()]).unwrap();
+    let (cert, key) = (dir.path().join("cert.pem"), dir.path().join("key.pem"));
+    std::fs::write(&cert, ck.cert.pem()).unwrap();
+    std::fs::write(&key, ck.signing_key.serialize_pem()).unwrap();
+    let mut app = test_app(rt, &FakeAws::new(), roots, port);
+    app.load_certificate(&cert);
+    app.load_private_key(&key);
+    app.settings.mode = IdentityMode::ClientId;
+    app.settings.custom_client_id = "kit-device".into();
+    app.settings.connect_user_properties = vec![("app".into(), "kit".into())];
+    let mut h = harness(app);
+    h.run_steps(2);
+    assert!(
+        h.query_by_label("Connection kit").is_none(),
+        "hidden until connected"
+    );
+
+    click_button(&mut h, &format!("{} Connect", icons::PLUG));
+    wait_until(&mut h, "the connection", |a| {
+        a.state == ConnectionState::Connected
+    });
+    h.state_mut().settings.subscribe_filter = "sensors/#".into();
+    h.state_mut().settings.subscription_user_properties = vec![("source".into(), "kit".into())];
+    h.run_steps(2);
+    click_button(&mut h, "Subscribe");
+
+    click_button(&mut h, "Connection kit");
+    assert_eq!(h.state().settings.view, View::Kit);
+    let input = h.state().kit_input().unwrap();
+    assert_eq!(input.client_id, "kit-device");
+    assert_eq!(
+        input.user_properties,
+        [("app".to_owned(), "kit".to_owned())]
+    );
+    assert_eq!(
+        input.subscriptions,
+        [crate::kit::KitSubscription {
+            filter: "sensors/#".into(),
+            qos: 1,
+            user_properties: vec![("source".into(), "kit".into())],
+        }]
+    );
+    h.get_by_label("sensors/# (QoS 1) · 1 property");
+    h.get_by_label("The kit contains the device's private key.");
+
+    // Each language previews its files and saves a folder.
+    let out = tempfile::tempdir().unwrap();
+    h.state_mut().test_export_path = Some(out.path().to_owned());
+    for (label, main_file) in [
+        ("C (FreeRTOS)", "aws_iot_kit.h"),
+        ("Python", "connect.py"),
+        ("MicroPython", "main.py"),
+    ] {
+        click(&mut h, label);
+        assert!(
+            h.get_all_by_label_contains(main_file).count() >= 1,
+            "{label}: {main_file}"
+        );
+        click_containing(&mut h, "Save kit");
+        assert!(h.state().notice.as_deref().unwrap().contains("Saved the"));
+        let folder = std::fs::read_dir(out.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .find(|p| p.join(main_file).is_file());
+        assert!(folder.is_some(), "{label}: no folder with {main_file}");
+    }
+    let python = out.path().join("aws-iot-kit-kit-device-python");
+    let script = std::fs::read_to_string(python.join("connect.py")).unwrap();
+    assert!(
+        script.contains("(\"sensors/#\", 1, [(\"source\", \"kit\")])"),
+        "{script}"
+    );
+
+    // Disconnecting hides the kit and returns to the Client view.
+    click_button(&mut h, "Disconnect");
+    wait_until(&mut h, "the disconnect", |a| {
+        a.state == ConnectionState::Disconnected
+    });
+    assert_eq!(h.state().settings.view, View::Client);
+    assert!(h.query_by_label("Connection kit").is_none());
+}

@@ -56,6 +56,12 @@ macOS, Windows, and Linux.
   **Accept** or **Reject**, with the statement that decided it.
 - It runs entirely on your machine and updates as you type.
 
+**Take it to a device**
+
+- While connected, save a **connection kit** that reproduces the session on a device: C for
+  FreeRTOS (coreMQTT), Python (paho-mqtt), or MicroPython (umqtt.simple). It includes the
+  credentials, settings, subscriptions, and install steps.
+
 **Take it to the command line**
 
 - In the MQTT log, copy any PUBLISH or SUBSCRIBE you sent as a ready-to-run `mosquitto_pub` or
@@ -105,8 +111,8 @@ To verify a download, compare it with the checksums in `SHA256SUMS` on the relea
    the left), then click **Load from AWS**. For an SSO profile, run
    `aws sso login --profile <name>` first.
 2. **Choose who to connect as.** Select a Thing, or switch to **Client ID** and type one.
-3. **Add a certificate.** Choose the device's certificate and private key files, or click
-   **Create certificate** to make new ones.
+3. **Add a certificate.** Choose the device's certificate and private key files, drop them
+   onto the window, or click **Create certificate** to make new ones.
 4. **Connect.** The connection settings collapse once you're connected, and the message view
    takes over. Subscribe to a topic filter at the top, and publish from the composer at the
    bottom.

@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-11-29
+
+Connection kits for C (FreeRTOS), Python, and MicroPython, drag-and-drop certificates, and a
+new logo.
+
+### Added
+
+- **Connection kit** (the `</>` item in the rail, shown while connected). It saves code and
+  credentials that connect a device the way the current session does, with the same endpoint,
+  client ID, session settings, last will, User Properties, and subscriptions (each with its
+  QoS and properties).
+  - **C for FreeRTOS:** `aws_iot_kit.h`/`.c` for coreMQTT. coreMQTT v5 sends the MQTT 5
+    settings; v2 (MQTT 3.1.1) skips them. The FreeRTOS demo config names are defined too.
+  - **Python:** a paho-mqtt script.
+  - **MicroPython:** a umqtt.simple script, with DER credentials.
+  - Each kit includes a README with install steps. Files holding the private key are saved
+    readable only by you.
+- Drag and drop the certificate and private key onto the window, for example the files from
+  the AWS IoT console's download. They're recognized by their contents, and the root CA and
+  public key in the download are skipped.
+
+### Changed
+
+- The app icon is graphite with a yellow mark, to match the color scheme.
+- New rail icons: a person and their shadow for Shadows, and a padlock under a magnifying
+  glass for the Policy simulator.
+
 ## [1.3.0] - 2026-11-25
 
 A new minimal frosted-glass design in yellow and grey, and a Settings view with privacy

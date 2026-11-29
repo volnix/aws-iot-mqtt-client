@@ -5,8 +5,8 @@
 
     python3 scripts/draw_icon.py
 
-The design: a rounded square in the app's accent greens with a white "broadcast" mark, a dot
-with signal arcs on both sides, for publish and subscribe. It follows the macOS icon grid
+The design: a graphite rounded square with a yellow "broadcast" mark (a dot with signal arcs
+on both sides, for publish and subscribe), in the app's yellow and grey colors. It follows the macOS icon grid
 (an 824 px body inside a 1024 px canvas, with a soft shadow).
 
 To use your own artwork instead, replace assets/icon/icon.png with a 1024x1024 PNG and run
@@ -24,8 +24,9 @@ SIZE = 1024
 
 # Body: the macOS grid's 824 px rounded square.
 BODY_MIN, BODY_MAX, BODY_RADIUS = 100.0, 924.0, 185.0
-TOP_LEFT = (0x3B, 0xE3, 0xB0)  # lighter accent
-BOTTOM_RIGHT = (0x05, 0x69, 0x4A)  # deeper accent
+TOP_LEFT = (0x3A, 0x3A, 0x3E)  # lighter graphite
+BOTTOM_RIGHT = (0x12, 0x12, 0x14)  # deeper graphite
+MARK = (0xF5, 0xC5, 0x42)  # the app's yellow accent
 
 # Mark, centered: a dot and two arcs to each side.
 CENTER = (512.0, 512.0)
@@ -87,7 +88,7 @@ def pixel(x, y):
         t = min(max(((px - BODY_MIN) + (py - BODY_MIN)) / (2 * (BODY_MAX - BODY_MIN)), 0.0), 1.0)
         fill = [TOP_LEFT[i] + (BOTTOM_RIGHT[i] - TOP_LEFT[i]) * t for i in range(3)]
         # A faint glassy highlight across the top.
-        glow = max(0.0, 1 - (py - BODY_MIN) / 360) * 0.16
+        glow = max(0.0, 1 - (py - BODY_MIN) / 360) * 0.10
         fill = [c + (255 - c) * glow for c in fill]
         color = over(color, fill, body)
 
@@ -96,7 +97,7 @@ def pixel(x, y):
             d = min(d, arc(px, py, radius, 0.0), arc(px, py, radius, math.pi))
         mark = coverage(d) * body
         if mark > 0:
-            color = over(color, (255, 255, 255), mark)
+            color = over(color, MARK, mark)
     return color
 
 

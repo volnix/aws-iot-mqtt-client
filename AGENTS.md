@@ -116,6 +116,12 @@ python3 scripts/generate_notice.py --check   # only fails if dependencies change
 - **MQTT protocol versions:** `src/mqtt.rs` has separate MQTT 3.1.1 (`rumqttc`) and MQTT 5
   (`rumqttc::v5`) drivers. Their `QoS`, `Packet`, and error types are distinct. Change both,
   and keep `unreachable_endpoint_reports_error` covering both.
+- **Connection kits (`src/kit.rs`):**
+  - `kit::tests` compiles the C kit against stand-ins for coreMQTT v2 and v5, and checks the
+    Python kits with `py_compile`. They skip if `cc` or Python is missing.
+  - After changing the C kit, also compile it against the real coreMQTT headers (main is v5,
+    tag `v2.3.1` is v2), with `-DMQTT_DO_NOT_USE_CUSTOM_CONFIG` and the `source/include` and
+    `source/interface` folders on the include path. The stand-ins can drift from the real API.
 - **Policy simulator (`src/policy_sim.rs`):**
   - Its semantics follow the AWS IoT policy docs, and many tests mirror AWS doc examples.
     Don't change evaluation rules without citing the docs.

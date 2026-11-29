@@ -144,6 +144,8 @@ pitfalls.
 | `src/app/simulator.rs` | The Policy simulator tab |
 | `src/app/shadows.rs` | The Shadows tab: loads the connected Thing's shadows and sends updates |
 | `src/trace_export.rs` | Exports the MQTT log as a JSON or text trace |
+| `src/kit.rs` | Connection kits: C (coreMQTT v5 and v2), Python (paho-mqtt), and MicroPython (umqtt.simple) code and READMEs |
+| `src/app/kit_view.rs` | The Connection kit view |
 | `src/cli_export.rs` | `mosquitto_pub`/`mosquitto_sub` commands for a publish or subscribe, quoted for POSIX shells or PowerShell |
 | `src/app/cli_dialog.rs` | The "Copy as mosquitto_pub/sub" dialog |
 | `src/shadow.rs` | Device Shadow topics, payloads, response handling, and delta (no UI or network) |
