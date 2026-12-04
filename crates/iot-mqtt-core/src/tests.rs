@@ -238,6 +238,12 @@ fn publishes_and_subscribes_with_acks() {
         "{}",
         suback.details
     );
+    // The app looks for "Success" in SUBACKs (the shadow subscription).
+    assert!(
+        suback.details.contains("codes=[Success(AtLeastOnce)]"),
+        "{}",
+        suback.details
+    );
 
     client
         .unsubscribe("sensors/#", &[("why".into(), "done".into())], now)

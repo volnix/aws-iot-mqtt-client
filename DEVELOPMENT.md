@@ -157,7 +157,7 @@ See [docs/architecture.md](docs/architecture.md) for the design and the WebAssem
 | `crates/iot-aws-js` | JavaScript/TypeScript bindings for `iot-aws`: an `AwsSession` opened with host credentials, for Things, endpoints, named shadows, policies, and provisioning (keys returned, not stored) | wasm only |
 | `crates/iot-mqtt-core` | A transport-independent MQTT 3.1.1/5 client (bytes and time in, bytes and the shared `MqttEvent`s out), on `mqtt5-protocol`. Tested against the TLS test broker | ✔ |
 | `crates/iot-mqtt-js` | JavaScript/TypeScript bindings for `iot-mqtt-core`: `MqttSession` over any transport, and `connectWebSocket` | wasm only |
-| `crates/iot-mqtt` | MQTT 3.1.1 and 5 connections over mutual TLS (rumqttc + rustls). `broker` (feature `test-support`): a TLS test broker | native only |
+| `crates/iot-mqtt` | The desktop's MQTT transport: `iot-mqtt-core` over tokio TCP and mutual TLS (rustls), with the `x-amzn-mqtt-ca` ALPN on port 443. `broker` (feature `test-support`): a TLS test broker | native only |
 
 `scripts/wasm.sh build` builds the ✔ crates for `wasm32-unknown-unknown`, and `scripts/wasm.sh test`
 runs their WebAssembly tests in Node and the JavaScript tests of the packed bindings

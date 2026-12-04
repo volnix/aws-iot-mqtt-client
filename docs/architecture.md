@@ -28,7 +28,7 @@ crates/
   iot-shadow        Device Shadow protocol and form fields
   iot-kit           connection kits and CLI commands
   iot-aws           AWS IoT control-plane calls and certificate provisioning
-  iot-mqtt          MQTT over mutual TLS (native only)
+  iot-mqtt          the desktop's MQTT transport: TCP + mutual TLS (native only)
   iot-policy-js     JavaScript bindings for iot-policy
   iot-kit-js        JavaScript bindings for iot-kit
   iot-shadow-js     JavaScript bindings for iot-shadow
@@ -108,11 +108,11 @@ What a browser can and can't do decides how each component is split.
    service `iotdevicegateway`, session token appended after signing). `iot-mqtt-js` exposes
    the client as `MqttSession` over any transport, and `connectWebSocket` over the host's
    `WebSocket`; `AwsSession.mqttWebSocketUrl` gives the URL.
+6. **One MQTT client (done).** The desktop app's `iot-mqtt` is now a tokio TCP and mutual-TLS
+   transport for `iot-mqtt-core`, so the desktop and the browser run the same MQTT code.
+   `rumqttc` is gone, and with it the old `rustls-webpki` and its ignored advisories.
 
 ## Next
 
-- **The desktop app on `iot-mqtt-core`.** The app still uses `rumqttc` for its mutual-TLS
-  connection. Driving `iot-mqtt-core` over a TLS socket instead would give both front ends
-  one MQTT implementation (and drop the old `rustls-webpki` that `rumqttc` pulls in).
 - **Custom authorizers.** `MqttOptions` already takes a username and password; a helper for
   the authorizer query parameters would complete it.

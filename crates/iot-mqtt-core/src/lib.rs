@@ -76,6 +76,8 @@ pub struct ClientOptions {
     pub password: Option<Vec<u8>>,
     /// What a connection that closes without a reason most likely means, for the error.
     pub close_hint: String,
+    /// Where the transport connects, such as `mqtts://host:8883`, shown in the CONNECT log.
+    pub address: Option<String>,
 }
 
 impl ClientOptions {
@@ -91,7 +93,47 @@ impl ClientOptions {
             username: None,
             password: None,
             close_hint: SIGV4_POLICY_HINT.to_owned(),
+            address: None,
         }
+    }
+
+    /// The CONNECT log line: address, client ID, session settings, Last Will, and version.
+    pub fn describe_connect(&self) -> String {
+        let v5 = self.version == MqttVersion::V5;
+        let mut details = String::new();
+        if let Some(address) = &self.address {
+            details.push_str(address);
+            details.push(' ');
+        }
+        details.push_str(&format!(
+            "client_id={} {}={} keep_alive={}s",
+            self.client_id,
+            if v5 { "clean_start" } else { "clean_session" },
+            self.clean_session,
+            self.keep_alive.as_secs()
+        ));
+        if v5 {
+            if let Some(exp) = self.session_expiry_secs {
+                details.push_str(&format!(" session_expiry={exp}s"));
+            }
+            details.push_str(&describe_properties(&self.user_properties));
+        }
+        if let Some(w) = &self.last_will {
+            details.push_str(&format!(
+                " will(topic={} qos={} retain={} payload={}{})",
+                w.topic,
+                w.qos,
+                w.retain,
+                format_payload(&w.payload, 64),
+                if v5 {
+                    describe_properties(&w.user_properties)
+                } else {
+                    String::new()
+                }
+            ));
+        }
+        details.push_str(&format!(" ({})", self.version.label()));
+        details
     }
 
     pub fn validate(&self) -> Result<(), AppError> {
@@ -332,34 +374,7 @@ impl MqttClient {
         self.set_state(ConnectionState::Connecting, None);
         self.send(&packet, now);
         self.connect_sent = Some(now);
-        let mut details = format!(
-            "client_id={} {}={} keep_alive={}s",
-            o.client_id,
-            if v5 { "clean_start" } else { "clean_session" },
-            o.clean_session,
-            o.keep_alive.as_secs()
-        );
-        if v5 {
-            if let Some(exp) = o.session_expiry_secs {
-                details.push_str(&format!(" session_expiry={exp}s"));
-            }
-            details.push_str(&describe_properties(&o.user_properties));
-        }
-        if let Some(w) = &o.last_will {
-            details.push_str(&format!(
-                " will(topic={} qos={} retain={} payload={}{})",
-                w.topic,
-                w.qos,
-                w.retain,
-                format_payload(&w.payload, 64),
-                if v5 {
-                    describe_properties(&w.user_properties)
-                } else {
-                    String::new()
-                }
-            ));
-        }
-        details.push_str(&format!(" ({})", o.version.label()));
+        let details = o.describe_connect();
         self.log(PacketLogEntry::new(Direction::Sent, "CONNECT", details));
     }
 
@@ -503,7 +518,10 @@ impl MqttClient {
         if !self.state.is_active() {
             return;
         }
-        if self.state == ConnectionState::Connected {
+        let connected = self.state == ConnectionState::Connected;
+        self.close = true;
+        self.set_state(ConnectionState::Disconnecting, None);
+        if connected {
             self.send(&DisconnectPacket::normal(), now);
             self.log(PacketLogEntry::new(
                 Direction::Sent,
@@ -511,8 +529,6 @@ impl MqttClient {
                 "normal disconnection",
             ));
         }
-        self.close = true;
-        self.set_state(ConnectionState::Disconnecting, None);
     }
 
     /// Reports that the transport closed. `reason` is what the transport said, if anything.
@@ -739,8 +755,13 @@ impl MqttClient {
             Direction::Received,
             "SUBACK",
             format!(
-                "pkid={}{filter} codes={:?}{props}",
-                ack.packet_id, ack.reason_codes
+                "pkid={}{filter} codes=[{}]{props}",
+                ack.packet_id,
+                ack.reason_codes
+                    .iter()
+                    .map(|c| suback_code(*c))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ),
         ));
     }
@@ -772,14 +793,7 @@ impl MqttClient {
             )
             .with_replay(replay),
         );
-        if qos == 1 {
-            self.send(&PubAckPacket::new(pkid), now);
-            self.log(PacketLogEntry::new(
-                Direction::Sent,
-                "PUBACK",
-                format!("pkid={pkid}"),
-            ));
-        }
+        // The message is reported before the acknowledgement, as the native client did.
         self.events.push(MqttEvent::Message(ReceivedMessage {
             timestamp: ZonedDateTime::now(),
             topic: p.topic_name,
@@ -788,6 +802,26 @@ impl MqttClient {
             retain: p.retain,
             user_properties,
         }));
+        if qos == 1 {
+            self.send(&PubAckPacket::new(pkid), now);
+            self.log(PacketLogEntry::new(
+                Direction::Sent,
+                "PUBACK",
+                format!("pkid={pkid}"),
+            ));
+        }
+    }
+}
+
+/// `Success(AtLeastOnce)` for a granted subscription, otherwise the reason (`NotAuthorized`).
+/// The app checks SUBACKs for "Success".
+fn suback_code(code: mqtt5_protocol::packet::suback::SubAckReasonCode) -> String {
+    use mqtt5_protocol::packet::suback::SubAckReasonCode as C;
+    match code {
+        C::GrantedQoS0 => "Success(AtMostOnce)".into(),
+        C::GrantedQoS1 => "Success(AtLeastOnce)".into(),
+        C::GrantedQoS2 => "Success(ExactlyOnce)".into(),
+        other => format!("{other:?}"),
     }
 }
 

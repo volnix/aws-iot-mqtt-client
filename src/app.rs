@@ -677,13 +677,7 @@ impl MqttApp {
                 &config.private_key_pem,
                 roots,
             )?;
-            return Ok(Connection::start_with_tls(
-                self.rt.handle(),
-                id,
-                config,
-                tls,
-                sink,
-            ));
+            return Connection::start_with_tls(self.rt.handle(), id, config, tls, sink);
         }
         Connection::start(self.rt.handle(), id, config, sink)
     }

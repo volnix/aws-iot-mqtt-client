@@ -143,13 +143,15 @@ python3 scripts/generate_notice.py --check   # only fails if dependencies change
   - Widgets scrolled out of a `ScrollArea` still report a rect. Call `node.scroll_to_me()`
     and step before clicking them.
   - A modal needs a few `run_steps` after opening before its contents are in the tree.
-- **Two MQTT clients:** the desktop app uses `crates/iot-mqtt` (rumqttc over mutual TLS);
-  browsers use `crates/iot-mqtt-core` (no I/O, `mqtt5-protocol`). Both report
-  `iot_core::mqtt::MqttEvent` and log packets with the same names and details; keep them
-  alike. AWS IoT Core supports QoS 0 and 1 only.
-- **MQTT protocol versions:** `crates/iot-mqtt` has separate MQTT 3.1.1 (`rumqttc`) and MQTT 5
-  (`rumqttc::v5`) drivers. Their `QoS`, `Packet`, and error types are distinct. Change both,
-  and keep `unreachable_endpoint_reports_error` covering both.
+- **One MQTT client:** the protocol is `crates/iot-mqtt-core` (no I/O, on `mqtt5-protocol`),
+  for both MQTT 3.1.1 and 5. `crates/iot-mqtt` is the desktop's transport for it (tokio, TCP,
+  mutual TLS); `crates/iot-mqtt-js` is the browser's (WebSocket or any transport).
+  - Protocol changes go in `iot-mqtt-core`, with tests for both versions there; transports
+    only move bytes, run timers, and classify connection errors.
+  - The app reads some packet log details (for example "Success" in a SUBACK, and `pkid=`);
+    `iot-mqtt-core`'s tests pin that wording.
+  - AWS IoT Core supports QoS 0 and 1 only.
+  - Keep `unreachable_endpoint_reports_error` (iot-mqtt) covering both versions.
 - **Connection kits (`crates/iot-kit`):**
   - `kit::tests` compiles the C kit against stand-ins for coreMQTT v2 and v5, and checks the
     Python kits with `py_compile`. They skip if `cc` or Python is missing.

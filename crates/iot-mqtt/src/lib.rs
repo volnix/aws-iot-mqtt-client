@@ -1,25 +1,28 @@
 // Copyright 2026 Nick Volgas
 // SPDX-License-Identifier: Apache-2.0
 
-//! MQTT 3.1.1 or MQTT 5 connection to AWS IoT Core using mutual TLS (x.509 client certificate).
+//! MQTT 3.1.1 or MQTT 5 connection to AWS IoT Core using mutual TLS (X.509 client certificate),
+//! for native targets.
 //!
-//! A [`Connection`] owns a background tokio task that drives the rumqttc event loop (`rumqttc`
-//! for 3.1.1, `rumqttc::v5` for 5) and reports state changes, packet traffic, and received
-//! messages through an [`EventSink`]. Auto-reconnect is intentionally disabled: when the
+//! The protocol is [`iot_mqtt_core`], the same client the browser packages use; this crate is
+//! its transport: a tokio task that opens TCP and TLS, then moves bytes between the socket and
+//! the client and runs its timers. A [`Connection`] reports state changes, packet traffic, and
+//! received messages through an [`EventSink`]. There's no automatic reconnect: when the
 //! connection drops, the task ends and reports the error.
 
-use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use jiff::ZonedDateTime;
-use rumqttc::{Outgoing, TlsConfiguration, Transport};
+use iot_mqtt_core::{ClientOptions, MqttClient};
 use rustls::pki_types::pem::{self, PemObject};
-use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::{ClientConfig, RootCertStore};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::runtime::Handle;
+use tokio::sync::Notify;
 use tokio::task::JoinHandle;
+use web_time::Instant;
 
 pub use iot_core::mqtt::*;
 
@@ -27,14 +30,13 @@ pub use iot_core::mqtt::*;
 pub mod broker;
 
 use iot_core::error::{categorize_message, AppError, ErrorCategory};
-use iot_core::packet_log::{format_payload, Direction, PacketLogEntry, Replay};
-use iot_core::validators::{
-    validate_client_id, validate_endpoint, validate_publish_topic, validate_topic_filter,
-};
+use iot_core::packet_log::{Direction, PacketLogEntry};
+use iot_core::validators::{validate_client_id, validate_endpoint, validate_publish_topic};
 
-pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+pub const CONNECT_TIMEOUT: Duration = iot_mqtt_core::CONNECT_TIMEOUT;
 pub const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-const LOG_PAYLOAD_MAX: usize = 512;
+/// AWS IoT Core's ALPN protocol for X.509 client certificates on port 443.
+pub const ALPN_PORT_443: &[u8] = b"x-amzn-mqtt-ca";
 
 #[derive(Clone)]
 pub struct ConnectionConfig {
@@ -90,217 +92,51 @@ impl ConnectionConfig {
         Ok(())
     }
 
+    /// The options for the shared MQTT client.
+    fn client_options(&self) -> ClientOptions {
+        let mut o = ClientOptions::new(self.client_id.clone(), self.version);
+        o.clean_session = self.clean_session;
+        o.keep_alive = KEEP_ALIVE;
+        o.session_expiry_secs = self.session_expiry_secs;
+        o.last_will = self.last_will.clone();
+        o.user_properties = self.user_properties.clone();
+        o.close_hint = POLICY_HINT.to_owned();
+        o.address = Some(format!("mqtts://{}:{}", self.endpoint.trim(), self.port));
+        o
+    }
+
     /// One-line summary for the CONNECT log entry.
+    #[cfg(test)]
     fn describe(&self) -> String {
-        let mut s = format!(
-            "mqtts://{}:{} client_id={} {}={} keep_alive={}s",
-            self.endpoint.trim(),
-            self.port,
-            self.client_id,
-            match self.version {
-                MqttVersion::V311 => "clean_session",
-                MqttVersion::V5 => "clean_start",
-            },
-            self.clean_session,
-            KEEP_ALIVE.as_secs()
-        );
-        let v5 = self.version == MqttVersion::V5;
-        if v5 {
-            if let Some(exp) = self.session_expiry_secs {
-                s.push_str(&format!(" session_expiry={exp}s"));
-            }
-            s.push_str(&describe_properties(&self.user_properties));
-        }
-        if let Some(w) = &self.last_will {
-            s.push_str(&format!(
-                " will(topic={} qos={} retain={} payload={}{})",
-                w.topic,
-                w.qos,
-                w.retain,
-                format_payload(&w.payload, 64),
-                if v5 {
-                    describe_properties(&w.user_properties)
-                } else {
-                    String::new()
-                }
-            ));
-        }
-        s.push_str(&format!(" ({})", self.version.label()));
-        s
+        self.client_options().describe_connect()
     }
 }
 
-pub fn qos_v5(q: u8) -> rumqttc::v5::mqttbytes::QoS {
-    use rumqttc::v5::mqttbytes::QoS;
-    match q {
-        0 => QoS::AtMostOnce,
-        1 => QoS::AtLeastOnce,
-        _ => QoS::ExactlyOnce,
-    }
-}
-
-pub fn qos_v4(q: u8) -> rumqttc::QoS {
-    use rumqttc::QoS;
-    match q {
-        0 => QoS::AtMostOnce,
-        1 => QoS::AtLeastOnce,
-        _ => QoS::ExactlyOnce,
-    }
-}
-
-/// The protocol-specific client handle.
-#[derive(Clone)]
-enum Client {
-    V4(rumqttc::AsyncClient),
-    V5(rumqttc::v5::AsyncClient),
-}
-
-impl Client {
-    /// User properties are MQTT 5 only; the 3.1.1 client ignores them.
-    fn try_publish(
-        &self,
-        topic: &str,
-        qos: u8,
-        retain: bool,
-        payload: Vec<u8>,
-        props: &[(String, String)],
-    ) -> Result<(), String> {
-        use rumqttc::v5::mqttbytes::v5::PublishProperties;
-        match self {
-            Client::V4(c) => c
-                .try_publish(topic, qos_v4(qos), retain, payload)
-                .map_err(|e| e.to_string()),
-            Client::V5(c) if props.is_empty() => c
-                .try_publish(topic, qos_v5(qos), retain, payload)
-                .map_err(|e| e.to_string()),
-            Client::V5(c) => {
-                let properties = PublishProperties {
-                    user_properties: props.to_vec(),
-                    ..Default::default()
-                };
-                c.try_publish_with_properties(topic, qos_v5(qos), retain, payload, properties)
-                    .map_err(|e| e.to_string())
-            }
-        }
-    }
-
-    fn try_subscribe(
-        &self,
-        filter: &str,
-        qos: u8,
-        props: &[(String, String)],
-    ) -> Result<(), String> {
-        use rumqttc::v5::mqttbytes::v5::SubscribeProperties;
-        match self {
-            Client::V4(c) => c
-                .try_subscribe(filter, qos_v4(qos))
-                .map_err(|e| e.to_string()),
-            Client::V5(c) if props.is_empty() => c
-                .try_subscribe(filter, qos_v5(qos))
-                .map_err(|e| e.to_string()),
-            Client::V5(c) => {
-                let properties = SubscribeProperties {
-                    id: None,
-                    user_properties: props.to_vec(),
-                };
-                c.try_subscribe_with_properties(filter, qos_v5(qos), properties)
-                    .map_err(|e| e.to_string())
-            }
-        }
-    }
-
-    fn try_unsubscribe(&self, filter: &str, props: &[(String, String)]) -> Result<(), String> {
-        use rumqttc::v5::mqttbytes::v5::UnsubscribeProperties;
-        match self {
-            Client::V4(c) => c.try_unsubscribe(filter).map_err(|e| e.to_string()),
-            Client::V5(c) if props.is_empty() => {
-                c.try_unsubscribe(filter).map_err(|e| e.to_string())
-            }
-            Client::V5(c) => {
-                let properties = UnsubscribeProperties {
-                    user_properties: props.to_vec(),
-                };
-                c.try_unsubscribe_with_properties(filter, properties)
-                    .map_err(|e| e.to_string())
-            }
-        }
-    }
-
-    fn try_disconnect(&self) -> Result<(), String> {
-        match self {
-            Client::V4(c) => c.try_disconnect().map_err(|e| e.to_string()),
-            Client::V5(c) => c.try_disconnect().map_err(|e| e.to_string()),
-        }
-    }
-}
-
-/// Queued requests: the log description, and the full request for PUBLISH and SUBSCRIBE.
-type Pending = Mutex<VecDeque<(String, Option<Replay>)>>;
-
-/// Shared by both protocol drivers: sends events and tracks queued request descriptions.
-#[derive(Clone)]
-struct Reporter {
+/// State shared by the [`Connection`] handle and its task.
+struct Shared {
     id: u64,
+    client: Mutex<MqttClient>,
+    wake: Notify,
     sink: EventSink,
-    /// Descriptions of queued PUBLISH/SUBSCRIBE/UNSUBSCRIBE requests, consumed in FIFO order when
-    /// the event loop reports them sent (the request channel preserves ordering).
-    pending: Arc<Pending>,
-    closing: Arc<AtomicBool>,
+    disconnect_requested: AtomicBool,
+    task: Mutex<Option<JoinHandle<()>>>,
 }
 
-impl Reporter {
-    fn state(&self, state: ConnectionState, error: Option<AppError>) {
-        (self.sink)(self.id, MqttEvent::State { state, error });
+impl Shared {
+    fn client(&self) -> std::sync::MutexGuard<'_, MqttClient> {
+        self.client.lock().expect("MQTT client lock poisoned")
     }
 
-    fn packet(&self, direction: Direction, kind: String, details: String) {
-        self.log(PacketLogEntry::new(direction, kind, details));
-    }
-
-    fn log(&self, entry: PacketLogEntry) {
-        (self.sink)(self.id, MqttEvent::Packet(entry));
-    }
-
-    fn message(
-        &self,
-        topic: String,
-        payload: Vec<u8>,
-        qos: u8,
-        retain: bool,
-        user_properties: UserProperties,
-    ) {
-        (self.sink)(
-            self.id,
-            MqttEvent::Message(ReceivedMessage {
-                timestamp: ZonedDateTime::now(),
-                topic,
-                payload,
-                qos,
-                retain,
-                user_properties,
-            }),
-        );
-    }
-
-    /// Logs an outgoing packet. Returns true for DISCONNECT, which ends the session: it has
-    /// already been flushed to the socket when rumqttc reports it.
-    fn outgoing(&self, out: &Outgoing) -> bool {
-        let (kind, details, replay) = describe_outgoing(out, &self.pending);
-        self.log(PacketLogEntry::new(Direction::Sent, kind, details).with_replay(replay));
-        if matches!(out, Outgoing::Disconnect) {
-            self.state(ConnectionState::Disconnected, None);
-            return true;
+    /// Reports the client's events (outside the lock).
+    fn emit(&self) {
+        let events = self.client().drain_events();
+        for event in events {
+            (self.sink)(self.id, event);
         }
-        false
     }
 
-    /// Reports the error that ended the event loop.
-    fn ended(&self, error: AppError) {
-        if self.closing.load(Ordering::SeqCst) {
-            self.state(ConnectionState::Disconnected, None);
-        } else {
-            self.state(ConnectionState::Error, Some(error));
-        }
+    fn report(&self, event: MqttEvent) {
+        (self.sink)(self.id, event);
     }
 }
 
@@ -308,9 +144,7 @@ impl Reporter {
 pub struct Connection {
     pub id: u64,
     pub version: MqttVersion,
-    client: Client,
-    task: Arc<Mutex<Option<JoinHandle<()>>>>,
-    reporter: Reporter,
+    shared: Arc<Shared>,
     rt: Handle,
 }
 
@@ -324,7 +158,7 @@ impl Connection {
     ) -> Result<Self, AppError> {
         config.validate()?;
         let tls = build_tls_config(&config.certificate_pem, &config.private_key_pem)?;
-        Ok(Self::start_with_tls(rt, id, config, tls, sink))
+        Self::start_with_tls(rt, id, config, tls, sink)
     }
 
     /// Starts connecting with a prepared TLS config, for example one that trusts other roots
@@ -335,84 +169,102 @@ impl Connection {
         config: ConnectionConfig,
         tls: Arc<ClientConfig>,
         sink: EventSink,
-    ) -> Self {
-        let reporter = Reporter {
+    ) -> Result<Self, AppError> {
+        let mut client = MqttClient::new(config.client_options())?;
+        // CONNECT is queued now and written once TLS is up.
+        client.connect(Instant::now());
+        let shared = Arc::new(Shared {
             id,
+            client: Mutex::new(client),
+            wake: Notify::new(),
             sink,
-            pending: Arc::default(),
-            closing: Arc::new(AtomicBool::new(false)),
-        };
+            disconnect_requested: AtomicBool::new(false),
+            task: Mutex::new(None),
+        });
+        shared.emit();
 
-        reporter.state(ConnectionState::Connecting, None);
-        reporter.packet(Direction::Sent, "CONNECT".into(), config.describe());
-
-        let (client, task) = match config.version {
-            MqttVersion::V5 => {
-                let (client, eventloop) = v5_client(&config, tls);
-                (
-                    Client::V5(client),
-                    rt.spawn(run_v5(eventloop, reporter.clone())),
-                )
-            }
-            MqttVersion::V311 => {
-                let (client, eventloop) = v4_client(&config, tls);
-                (
-                    Client::V4(client),
-                    rt.spawn(run_v4(eventloop, reporter.clone())),
-                )
-            }
-        };
-
-        Self {
+        let mut tls = (*tls).clone();
+        if config.port == 443 {
+            tls.alpn_protocols = vec![ALPN_PORT_443.to_vec()];
+        }
+        let task = rt.spawn(run(
+            shared.clone(),
+            config.endpoint.trim().to_owned(),
+            config.port,
+            Arc::new(tls),
+        ));
+        *shared.task.lock().expect("task lock poisoned") = Some(task);
+        Ok(Self {
             id,
             version: config.version,
-            client,
-            task: Arc::new(Mutex::new(Some(task))),
-            reporter,
+            shared,
             rt: rt.clone(),
-        }
+        })
     }
 
     /// Sends DISCONNECT and waits up to [`DISCONNECT_TIMEOUT`] before force-closing.
     pub fn disconnect(&self) {
-        if self.reporter.closing.swap(true, Ordering::SeqCst) {
+        if self
+            .shared
+            .disconnect_requested
+            .swap(true, Ordering::SeqCst)
+        {
             return;
         }
-        self.reporter.state(ConnectionState::Disconnecting, None);
-
-        let client = self.client.clone();
-        let task = self.task.clone();
-        let reporter = self.reporter.clone();
-        self.rt.spawn(async move {
-            // If the request can't be queued (loop already gone), the timeout path below handles it.
-            let _ = client.try_disconnect();
-            let handle = task.lock().ok().and_then(|mut t| t.take());
-            if let Some(mut handle) = handle {
-                if tokio::time::timeout(DISCONNECT_TIMEOUT, &mut handle)
-                    .await
-                    .is_err()
-                {
-                    handle.abort();
-                    reporter.packet(
-                        Direction::Sent,
-                        "DISCONNECT".into(),
-                        format!(
-                            "No clean shutdown within {}s; connection closed forcefully",
-                            DISCONNECT_TIMEOUT.as_secs()
-                        ),
-                    );
-                    reporter.state(ConnectionState::Disconnected, None);
-                }
+        let active = {
+            let mut client = self.shared.client();
+            let active = client.state().is_active();
+            if active {
+                client.disconnect(Instant::now());
             }
+            active
+        };
+        if !active {
+            // Already ended: report the disconnect the caller asked for.
+            self.shared.report(MqttEvent::State {
+                state: ConnectionState::Disconnecting,
+                error: None,
+            });
+            self.shared.report(MqttEvent::State {
+                state: ConnectionState::Disconnected,
+                error: None,
+            });
+            return;
+        }
+        self.shared.emit();
+        self.shared.wake.notify_one();
+
+        let shared = self.shared.clone();
+        self.rt.spawn(async move {
+            tokio::time::sleep(DISCONNECT_TIMEOUT).await;
+            if shared.client().state() != ConnectionState::Disconnecting {
+                return;
+            }
+            if let Some(task) = shared.task.lock().ok().and_then(|mut t| t.take()) {
+                task.abort();
+            }
+            shared.report(MqttEvent::Packet(PacketLogEntry::new(
+                Direction::Sent,
+                "DISCONNECT",
+                format!(
+                    "No clean shutdown within {}s; connection closed forcefully",
+                    DISCONNECT_TIMEOUT.as_secs()
+                ),
+            )));
+            shared.client().transport_closed(None);
+            shared.emit();
         });
     }
 
-    /// User properties for this protocol version: MQTT 3.1.1 has none, so they're dropped.
-    fn props<'a>(&self, props: &'a [(String, String)]) -> &'a [(String, String)] {
-        match self.version {
-            MqttVersion::V5 => props,
-            MqttVersion::V311 => &[],
-        }
+    /// Runs `f` on the client, then reports events and wakes the task to send.
+    fn request(
+        &self,
+        f: impl FnOnce(&mut MqttClient, Instant) -> Result<(), AppError>,
+    ) -> Result<(), AppError> {
+        let result = f(&mut self.shared.client(), Instant::now());
+        self.shared.emit();
+        self.shared.wake.notify_one();
+        result
     }
 
     /// Publishes a message. `user_properties` are sent with MQTT 5 and ignored with 3.1.1.
@@ -424,17 +276,7 @@ impl Connection {
         payload: Vec<u8>,
         user_properties: &[(String, String)],
     ) -> Result<(), AppError> {
-        validate_publish_topic(topic).map_err(AppError::configuration)?;
-        let props = self.props(user_properties);
-        let description = format!(
-            "topic={topic} qos={qos} retain={retain}{} payload={}",
-            describe_properties(props),
-            format_payload(&payload, LOG_PAYLOAD_MAX)
-        );
-        let replay = Replay::publish(topic, qos, retain, &payload, props);
-        self.enqueue(description, replay, || {
-            self.client.try_publish(topic, qos, retain, payload, props)
-        })
+        self.request(|c, now| c.publish(topic, &payload, qos, retain, user_properties, now))
     }
 
     /// Subscribes. `user_properties` are sent with MQTT 5 and ignored with 3.1.1.
@@ -444,17 +286,7 @@ impl Connection {
         qos: u8,
         user_properties: &[(String, String)],
     ) -> Result<(), AppError> {
-        validate_topic_filter(filter).map_err(AppError::configuration)?;
-        let props = self.props(user_properties);
-        let replay = Some(Replay::Subscribe {
-            filter: filter.to_owned(),
-            qos,
-            user_properties: props.to_vec(),
-        });
-        let description = format!("filter={filter} qos={qos}{}", describe_properties(props));
-        self.enqueue(description, replay, || {
-            self.client.try_subscribe(filter, qos, props)
-        })
+        self.request(|c, now| c.subscribe(filter, qos, user_properties, now))
     }
 
     /// Unsubscribes. `user_properties` are sent with MQTT 5 and ignored with 3.1.1.
@@ -463,387 +295,88 @@ impl Connection {
         filter: &str,
         user_properties: &[(String, String)],
     ) -> Result<(), AppError> {
-        let props = self.props(user_properties);
-        let description = format!("filter={filter}{}", describe_properties(props));
-        self.enqueue(description, None, || {
-            self.client.try_unsubscribe(filter, props)
-        })
-    }
-
-    fn enqueue(
-        &self,
-        description: String,
-        replay: Option<Replay>,
-        send: impl FnOnce() -> Result<(), String>,
-    ) -> Result<(), AppError> {
-        // Hold the lock across the send so descriptions stay in the same order as requests.
-        let mut pending = self.reporter.pending.lock().expect("pending lock poisoned");
-        pending.push_back((description, replay));
-        send().map_err(|e| {
-            pending.pop_back();
-            AppError::network("Could not queue MQTT request").with_details(e)
-        })
+        self.request(|c, now| c.unsubscribe(filter, user_properties, now))
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// MQTT 5
-// ---------------------------------------------------------------------------------------------
+type TlsStream = tokio_rustls::client::TlsStream<tokio::net::TcpStream>;
 
-fn v5_client(
-    config: &ConnectionConfig,
-    tls: Arc<ClientConfig>,
-) -> (rumqttc::v5::AsyncClient, rumqttc::v5::EventLoop) {
-    let mut options =
-        rumqttc::v5::MqttOptions::new(&config.client_id, config.endpoint.trim(), config.port);
-    options
-        .set_keep_alive(KEEP_ALIVE)
-        .set_clean_start(config.clean_session)
-        .set_connection_timeout(CONNECT_TIMEOUT.as_secs())
-        .set_session_expiry_interval(config.session_expiry_secs)
-        .set_transport(Transport::Tls(TlsConfiguration::Rustls(tls)));
-    if !config.user_properties.is_empty() {
-        // Added to the CONNECT properties that the session expiry above already set up.
-        let mut properties = options.connect_properties().unwrap_or_default();
-        properties.user_properties = config.user_properties.clone();
-        options.set_connect_properties(properties);
-    }
-    if let Some(w) = &config.last_will {
-        let properties = (!w.user_properties.is_empty()).then(|| {
-            rumqttc::v5::mqttbytes::v5::LastWillProperties {
-                delay_interval: None,
-                payload_format_indicator: None,
-                message_expiry_interval: None,
-                content_type: None,
-                response_topic: None,
-                correlation_data: None,
-                user_properties: w.user_properties.clone(),
-            }
-        });
-        options.set_last_will(rumqttc::v5::mqttbytes::v5::LastWill::new(
-            &w.topic,
-            w.payload.clone(),
-            qos_v5(w.qos),
-            w.retain,
-            properties,
-        ));
-    }
-    rumqttc::v5::AsyncClient::new(options, 64)
-}
-
-async fn run_v5(mut eventloop: rumqttc::v5::EventLoop, r: Reporter) {
-    use rumqttc::v5::mqttbytes::v5::Packet;
-    use rumqttc::v5::{ConnectionError, Event};
-
-    let mut connected = false;
-    loop {
-        let polled = if connected {
-            eventloop.poll().await
-        } else {
-            // rumqttc applies CONNECT_TIMEOUT internally; this is a backstop.
-            match tokio::time::timeout(CONNECT_TIMEOUT + Duration::from_secs(2), eventloop.poll())
-                .await
-            {
-                Ok(res) => res,
-                Err(_) => Err(ConnectionError::Timeout(timeout_elapsed().await)),
-            }
-        };
-        match polled {
-            Ok(Event::Incoming(packet)) => {
-                let (kind, details) = describe_incoming_v5(&packet);
-                // A received message keeps its full content, for exported traces.
-                let message = match &packet {
-                    Packet::Publish(p) => Replay::publish(
-                        &String::from_utf8_lossy(&p.topic),
-                        p.qos as u8,
-                        p.retain,
-                        &p.payload,
-                        p.properties
-                            .as_ref()
-                            .map(|p| p.user_properties.as_slice())
-                            .unwrap_or_default(),
-                    ),
-                    _ => None,
-                };
-                r.log(PacketLogEntry::new(Direction::Received, kind, details).with_replay(message));
-                match packet {
-                    Packet::ConnAck(_) if !connected => {
-                        connected = true;
-                        r.state(ConnectionState::Connected, None);
-                    }
-                    Packet::Publish(p) => r.message(
-                        String::from_utf8_lossy(&p.topic).into_owned(),
-                        p.payload.to_vec(),
-                        p.qos as u8,
-                        p.retain,
-                        p.properties
-                            .as_ref()
-                            .map(|p| p.user_properties.clone())
-                            .unwrap_or_default(),
-                    ),
-                    _ => {}
-                }
-            }
-            Ok(Event::Outgoing(out)) => {
-                if r.outgoing(&out) {
-                    break;
-                }
-            }
-            Err(e) => {
-                r.ended(categorize_connection_error(&e, connected));
-                break;
-            }
-        }
-    }
-}
-
-/// Kind and details for a received packet. An incoming PUBLISH is logged as RECEIVE, to tell
-/// it apart from the app's own PUBLISH.
-fn describe_incoming_v5(packet: &rumqttc::v5::mqttbytes::v5::Packet) -> (String, String) {
-    use rumqttc::v5::mqttbytes::v5::Packet;
-    // Every packet that can carry User Properties shows them.
-    macro_rules! props {
-        ($p:expr) => {
-            $p.as_ref()
-                .map(|p| describe_properties(&p.user_properties))
-                .unwrap_or_default()
-        };
-    }
-    match packet {
-        Packet::ConnAck(a) => (
-            "CONNACK".into(),
-            format!(
-                "reason={:?} session_present={}{}",
-                a.code,
-                a.session_present,
-                props!(a.properties)
-            ),
-        ),
-        Packet::Publish(p) => (
-            "RECEIVE".into(),
-            format!(
-                "topic={} qos={} retain={} pkid={}{} payload={}",
-                String::from_utf8_lossy(&p.topic),
-                p.qos as u8,
-                p.retain,
-                p.pkid,
-                props!(p.properties),
-                format_payload(&p.payload, LOG_PAYLOAD_MAX)
-            ),
-        ),
-        Packet::PubAck(a) => (
-            "PUBACK".into(),
-            format!(
-                "pkid={} reason={:?}{}",
-                a.pkid,
-                a.reason,
-                props!(a.properties)
-            ),
-        ),
-        Packet::PubRec(a) => (
-            "PUBREC".into(),
-            format!("pkid={}{}", a.pkid, props!(a.properties)),
-        ),
-        Packet::PubRel(a) => (
-            "PUBREL".into(),
-            format!("pkid={}{}", a.pkid, props!(a.properties)),
-        ),
-        Packet::PubComp(a) => (
-            "PUBCOMP".into(),
-            format!("pkid={}{}", a.pkid, props!(a.properties)),
-        ),
-        Packet::SubAck(a) => (
-            "SUBACK".into(),
-            format!(
-                "pkid={} codes={:?}{}",
-                a.pkid,
-                a.return_codes,
-                props!(a.properties)
-            ),
-        ),
-        Packet::UnsubAck(a) => (
-            "UNSUBACK".into(),
-            format!(
-                "pkid={} reasons={:?}{}",
-                a.pkid,
-                a.reasons,
-                props!(a.properties)
-            ),
-        ),
-        Packet::PingResp(_) => ("PINGRESP".into(), String::new()),
-        Packet::PingReq(_) => ("PINGREQ".into(), String::new()),
-        Packet::Disconnect(d) => (
-            "DISCONNECT".into(),
-            format!("reason={:?}{}", d.reason_code, props!(d.properties)),
-        ),
-        Packet::Auth(a) => ("AUTH".into(), props!(a.properties).trim_start().to_owned()),
-        Packet::Connect(..) => ("CONNECT".into(), String::new()),
-        Packet::Subscribe(_) => ("SUBSCRIBE".into(), String::new()),
-        Packet::Unsubscribe(_) => ("UNSUBSCRIBE".into(), String::new()),
-    }
-}
-
-// ---------------------------------------------------------------------------------------------
-// MQTT 3.1.1
-// ---------------------------------------------------------------------------------------------
-
-fn v4_client(
-    config: &ConnectionConfig,
-    tls: Arc<ClientConfig>,
-) -> (rumqttc::AsyncClient, rumqttc::EventLoop) {
-    let mut options =
-        rumqttc::MqttOptions::new(&config.client_id, config.endpoint.trim(), config.port);
-    options
-        .set_keep_alive(KEEP_ALIVE)
-        .set_clean_session(config.clean_session)
-        .set_transport(Transport::Tls(TlsConfiguration::Rustls(tls)));
-    if let Some(w) = &config.last_will {
-        options.set_last_will(rumqttc::LastWill::new(
-            &w.topic,
-            w.payload.clone(),
-            qos_v4(w.qos),
-            w.retain,
-        ));
-    }
-    let (client, mut eventloop) = rumqttc::AsyncClient::new(options, 64);
-    eventloop
-        .network_options
-        .set_connection_timeout(CONNECT_TIMEOUT.as_secs());
-    (client, eventloop)
-}
-
-async fn run_v4(mut eventloop: rumqttc::EventLoop, r: Reporter) {
-    use rumqttc::{ConnectionError, Event, Packet};
-
-    let mut connected = false;
-    loop {
-        let polled = if connected {
-            eventloop.poll().await
-        } else {
-            // rumqttc applies CONNECT_TIMEOUT internally; this is a backstop.
-            match tokio::time::timeout(CONNECT_TIMEOUT + Duration::from_secs(2), eventloop.poll())
-                .await
-            {
-                Ok(res) => res,
-                Err(_) => Err(ConnectionError::NetworkTimeout),
-            }
-        };
-        match polled {
-            Ok(Event::Incoming(packet)) => {
-                let (kind, details) = describe_incoming_v4(&packet);
-                let message = match &packet {
-                    Packet::Publish(p) => {
-                        Replay::publish(&p.topic, p.qos as u8, p.retain, &p.payload, &[])
-                    }
-                    _ => None,
-                };
-                r.log(PacketLogEntry::new(Direction::Received, kind, details).with_replay(message));
-                match packet {
-                    Packet::ConnAck(_) if !connected => {
-                        connected = true;
-                        r.state(ConnectionState::Connected, None);
-                    }
-                    Packet::Publish(p) => r.message(
-                        p.topic.clone(),
-                        p.payload.to_vec(),
-                        p.qos as u8,
-                        p.retain,
-                        Vec::new(),
-                    ),
-                    _ => {}
-                }
-            }
-            Ok(Event::Outgoing(out)) => {
-                if r.outgoing(&out) {
-                    break;
-                }
-            }
-            Err(e) => {
-                r.ended(categorize_v4_error(&e, connected));
-                break;
-            }
-        }
-    }
-}
-
-/// Like [`describe_incoming_v5`], for MQTT 3.1.1.
-fn describe_incoming_v4(packet: &rumqttc::Packet) -> (String, String) {
-    use rumqttc::Packet;
-    match packet {
-        Packet::ConnAck(a) => (
-            "CONNACK".into(),
-            format!("code={:?} session_present={}", a.code, a.session_present),
-        ),
-        Packet::Publish(p) => (
-            "RECEIVE".into(),
-            format!(
-                "topic={} qos={} retain={} pkid={} payload={}",
-                p.topic,
-                p.qos as u8,
-                p.retain,
-                p.pkid,
-                format_payload(&p.payload, LOG_PAYLOAD_MAX)
-            ),
-        ),
-        Packet::PubAck(a) => ("PUBACK".into(), format!("pkid={}", a.pkid)),
-        Packet::PubRec(a) => ("PUBREC".into(), format!("pkid={}", a.pkid)),
-        Packet::PubRel(a) => ("PUBREL".into(), format!("pkid={}", a.pkid)),
-        Packet::PubComp(a) => ("PUBCOMP".into(), format!("pkid={}", a.pkid)),
-        Packet::SubAck(a) => (
-            "SUBACK".into(),
-            format!("pkid={} codes={:?}", a.pkid, a.return_codes),
-        ),
-        Packet::UnsubAck(a) => ("UNSUBACK".into(), format!("pkid={}", a.pkid)),
-        Packet::PingResp => ("PINGRESP".into(), String::new()),
-        Packet::PingReq => ("PINGREQ".into(), String::new()),
-        Packet::Disconnect => ("DISCONNECT".into(), String::new()),
-        Packet::Connect(_) => ("CONNECT".into(), String::new()),
-        Packet::Subscribe(_) => ("SUBSCRIBE".into(), String::new()),
-        Packet::Unsubscribe(_) => ("UNSUBSCRIBE".into(), String::new()),
-    }
-}
-
-// ---------------------------------------------------------------------------------------------
-// Shared helpers
-// ---------------------------------------------------------------------------------------------
-
-/// Produces a real `Elapsed` value for the backstop timeout path.
-async fn timeout_elapsed() -> tokio::time::error::Elapsed {
-    tokio::time::timeout(Duration::ZERO, std::future::pending::<()>())
+/// Opens TCP, then TLS. Errors are classified for the user.
+async fn open(host: &str, port: u16, tls: Arc<ClientConfig>) -> Result<TlsStream, AppError> {
+    let tcp = tokio::net::TcpStream::connect((host, port))
         .await
-        .unwrap_err()
+        .map_err(|e| failure_to_error(Failure::Other, e.to_string(), false))?;
+    let _ = tcp.set_nodelay(true);
+    let name = ServerName::try_from(host.to_owned())
+        .map_err(|e| AppError::configuration(format!("Invalid endpoint: {e}")))?;
+    tokio_rustls::TlsConnector::from(tls)
+        .connect(name, tcp)
+        .await
+        .map_err(|e| failure_to_error(Failure::Tls, e.to_string(), false))
 }
 
-/// Kind, details, and (for PUBLISH and SUBSCRIBE) the full request, for an outgoing packet.
-fn describe_outgoing(out: &Outgoing, pending: &Pending) -> (String, String, Option<Replay>) {
-    let take = || {
-        pending
-            .lock()
-            .ok()
-            .and_then(|mut p| p.pop_front())
-            .unwrap_or_default()
+/// The connection's task: connect, then move bytes and run timers until the client is done.
+async fn run(shared: Arc<Shared>, host: String, port: u16, tls: Arc<ClientConfig>) {
+    let opened = match tokio::time::timeout(CONNECT_TIMEOUT, open(&host, port, tls)).await {
+        Ok(result) => result,
+        Err(_) => Err(failure_to_error(Failure::Timeout, String::new(), false)),
     };
-    let queued = |kind: &str, pkid: &u16| {
-        let (description, replay) = take();
-        (
-            kind.to_owned(),
-            format!("pkid={pkid} {description}"),
-            replay,
-        )
+    let stream = match opened {
+        Ok(stream) => stream,
+        Err(error) => {
+            {
+                let mut client = shared.client();
+                client.transport_error(error);
+                // A disconnect asked for while connecting ends here, without an error.
+                client.transport_closed(None);
+            }
+            shared.emit();
+            return;
+        }
     };
-    let plain = |kind: &str, details: String| (kind.to_owned(), details, None);
-    match out {
-        Outgoing::Publish(pkid) => queued("PUBLISH", pkid),
-        Outgoing::Subscribe(pkid) => queued("SUBSCRIBE", pkid),
-        Outgoing::Unsubscribe(pkid) => queued("UNSUBSCRIBE", pkid),
-        Outgoing::PubAck(pkid) => plain("PUBACK", format!("pkid={pkid}")),
-        Outgoing::PubRec(pkid) => plain("PUBREC", format!("pkid={pkid}")),
-        Outgoing::PubRel(pkid) => plain("PUBREL", format!("pkid={pkid}")),
-        Outgoing::PubComp(pkid) => plain("PUBCOMP", format!("pkid={pkid}")),
-        Outgoing::PingReq => plain("PINGREQ", String::new()),
-        Outgoing::PingResp => plain("PINGRESP", String::new()),
-        Outgoing::Disconnect => plain("DISCONNECT", "normal disconnection".into()),
-        Outgoing::AwaitAck(pkid) => plain("AWAITACK", format!("pkid={pkid}")),
+    let (mut reader, mut writer) = tokio::io::split(stream);
+    let mut buf = vec![0u8; 16 * 1024];
+    loop {
+        let (out, close, deadline) = {
+            let mut client = shared.client();
+            (
+                client.take_outgoing(),
+                client.should_close(),
+                client.next_deadline(),
+            )
+        };
+        shared.emit();
+        if !out.is_empty() {
+            if let Err(e) = writer.write_all(&out).await {
+                shared.client().transport_closed(Some(&e.to_string()));
+                shared.emit();
+                return;
+            }
+        }
+        if close {
+            let _ = tokio::time::timeout(DISCONNECT_TIMEOUT, writer.shutdown()).await;
+            shared.client().transport_closed(None);
+            shared.emit();
+            return;
+        }
+        let sleep = async {
+            match deadline {
+                Some(at) => tokio::time::sleep_until(tokio::time::Instant::from_std(at)).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            read = reader.read(&mut buf) => {
+                let mut client = shared.client();
+                match read {
+                    Ok(0) => client.transport_closed(Some("closed by the broker")),
+                    Ok(n) => client.handle_bytes(&buf[..n], Instant::now()),
+                    Err(e) => client.transport_closed(Some(&e.to_string())),
+                }
+            }
+            _ = shared.wake.notified() => {}
+            _ = sleep => shared.client().poll(Instant::now()),
+        }
     }
 }
 
@@ -910,37 +443,22 @@ pub fn build_tls_config_with_roots(
     Ok(Arc::new(config))
 }
 
-/// Protocol-independent shape of a connection failure.
+/// How opening the transport failed.
 enum Failure {
-    Refused {
-        category: ErrorCategory,
-        code: String,
-    },
     Tls,
     Timeout,
-    ServerDisconnect(String),
     Other,
 }
 
 fn failure_to_error(failure: Failure, details: String, was_connected: bool) -> AppError {
     match failure {
-        Failure::Refused { category, code } => {
-            AppError::new(category, format!("Broker refused the connection: {code}"))
-                .with_details(details)
-        }
         Failure::Tls => AppError::authentication("TLS setup or handshake failed")
             .with_details(details)
             .with_action("Verify the certificate and private key are a matching pair and the certificate is registered with AWS IoT."),
         Failure::Timeout => AppError::network(format!(
             "Connection timed out after {} seconds",
             CONNECT_TIMEOUT.as_secs()
-        ))
-        .with_details(details),
-        Failure::ServerDisconnect(reason) => {
-            AppError::network(format!("Broker closed the connection: {reason}"))
-                .with_details(details)
-                .with_action(POLICY_HINT)
-        }
+        )),
         Failure::Other => {
             let category = match categorize_message(&details) {
                 ErrorCategory::Authentication => ErrorCategory::Authentication,
@@ -955,55 +473,6 @@ fn failure_to_error(failure: Failure, details: String, was_connected: bool) -> A
             }
         }
     }
-}
-
-/// Maps an MQTT 5 event-loop error to a user-facing error.
-pub fn categorize_connection_error(
-    err: &rumqttc::v5::ConnectionError,
-    was_connected: bool,
-) -> AppError {
-    use rumqttc::v5::mqttbytes::v5::ConnectReturnCode as Code;
-    use rumqttc::v5::ConnectionError as E;
-    let failure = match err {
-        E::ConnectionRefused(code) => Failure::Refused {
-            category: match code {
-                Code::NotAuthorized
-                | Code::BadUserNamePassword
-                | Code::BadAuthenticationMethod
-                | Code::Banned => ErrorCategory::Authentication,
-                Code::ClientIdentifierNotValid => ErrorCategory::Configuration,
-                _ => ErrorCategory::Network,
-            },
-            code: format!("{code:?}"),
-        },
-        E::Tls(_) => Failure::Tls,
-        E::Timeout(_) => Failure::Timeout,
-        E::MqttState(rumqttc::v5::StateError::ServerDisconnect { reason_code, .. }) => {
-            Failure::ServerDisconnect(format!("{reason_code:?}"))
-        }
-        _ => Failure::Other,
-    };
-    failure_to_error(failure, err.to_string(), was_connected)
-}
-
-/// Maps an MQTT 3.1.1 event-loop error to a user-facing error.
-pub fn categorize_v4_error(err: &rumqttc::ConnectionError, was_connected: bool) -> AppError {
-    use rumqttc::ConnectReturnCode as Code;
-    use rumqttc::ConnectionError as E;
-    let failure = match err {
-        E::ConnectionRefused(code) => Failure::Refused {
-            category: match code {
-                Code::NotAuthorized | Code::BadUserNamePassword => ErrorCategory::Authentication,
-                Code::BadClientId => ErrorCategory::Configuration,
-                _ => ErrorCategory::Network,
-            },
-            code: format!("{code:?}"),
-        },
-        E::Tls(_) => Failure::Tls,
-        E::NetworkTimeout | E::FlushTimeout => Failure::Timeout,
-        _ => Failure::Other,
-    };
-    failure_to_error(failure, err.to_string(), was_connected)
 }
 
 #[cfg(test)]
@@ -1118,69 +587,6 @@ mod tests {
     }
 
     #[test]
-    fn refused_not_authorized_is_auth_error() {
-        let e = categorize_connection_error(
-            &rumqttc::v5::ConnectionError::ConnectionRefused(
-                rumqttc::v5::mqttbytes::v5::ConnectReturnCode::NotAuthorized,
-            ),
-            false,
-        );
-        assert_eq!(e.category, ErrorCategory::Authentication);
-        let e = categorize_v4_error(
-            &rumqttc::ConnectionError::ConnectionRefused(rumqttc::ConnectReturnCode::NotAuthorized),
-            false,
-        );
-        assert_eq!(e.category, ErrorCategory::Authentication);
-        let e = categorize_v4_error(
-            &rumqttc::ConnectionError::ConnectionRefused(rumqttc::ConnectReturnCode::BadClientId),
-            false,
-        );
-        assert_eq!(e.category, ErrorCategory::Configuration);
-    }
-
-    #[test]
-    fn io_error_after_connect_is_connection_lost() {
-        let io = std::io::Error::new(std::io::ErrorKind::ConnectionReset, "reset by peer");
-        let e = categorize_connection_error(&rumqttc::v5::ConnectionError::Io(io), true);
-        assert_eq!(e.category, ErrorCategory::Network);
-        assert_eq!(e.message, "Connection lost");
-        assert!(e.action.unwrap().contains("iot:Connect"));
-        let e = categorize_v4_error(&rumqttc::ConnectionError::NetworkTimeout, false);
-        assert!(e.message.contains("timed out"));
-    }
-
-    #[test]
-    fn outgoing_descriptions_consume_pending_in_order() {
-        let sub = Replay::Subscribe {
-            filter: "a/#".into(),
-            qos: 1,
-            user_properties: Vec::new(),
-        };
-        let pending = Mutex::new(VecDeque::from([
-            ("first".to_string(), None),
-            ("second".to_string(), Some(sub.clone())),
-        ]));
-        let (_, details, replay) = describe_outgoing(&Outgoing::Publish(1), &pending);
-        assert!(details.ends_with("first"));
-        assert_eq!(replay, None);
-        let (_, details, replay) = describe_outgoing(&Outgoing::Subscribe(2), &pending);
-        assert!(details.ends_with("second"));
-        assert_eq!(replay, Some(sub));
-        let (kind, _, replay) = describe_outgoing(&Outgoing::PingReq, &pending);
-        assert_eq!((kind.as_str(), replay), ("PINGREQ", None));
-    }
-
-    #[test]
-    fn qos_mapping() {
-        assert_eq!(qos_v5(0), rumqttc::v5::mqttbytes::QoS::AtMostOnce);
-        assert_eq!(qos_v5(1), rumqttc::v5::mqttbytes::QoS::AtLeastOnce);
-        assert_eq!(qos_v4(1), rumqttc::QoS::AtLeastOnce);
-        assert_eq!(qos_v4(2), rumqttc::QoS::ExactlyOnce);
-    }
-
-    /// Connecting to an unresolvable host must end in an Error state (not hang or panic),
-    /// for both protocol versions.
-    #[test]
     fn unreachable_endpoint_reports_error() {
         for version in [MqttVersion::V5, MqttVersion::V311] {
             let rt = tokio::runtime::Runtime::new().unwrap();
@@ -1222,8 +628,7 @@ mod tests {
     }
 }
 
-/// End-to-end tests against a minimal in-process MQTT broker over TLS on localhost. It speaks
-/// just enough MQTT 3.1.1 and 5 to drive both client event loops.
+/// End-to-end tests against a minimal in-process MQTT broker over TLS on localhost.
 #[cfg(test)]
 mod broker_tests {
     use super::*;
@@ -1314,7 +719,7 @@ mod broker_tests {
         let sink: EventSink = Arc::new(move |id, ev| {
             let _ = tx.send((id, ev));
         });
-        let conn = Connection::start_with_tls(rt.handle(), 42, config, tls, sink);
+        let conn = Connection::start_with_tls(rt.handle(), 42, config, tls, sink).unwrap();
         Session {
             rt,
             conn,
@@ -1391,12 +796,12 @@ mod broker_tests {
                 .unwrap();
             assert_eq!(s.wait_message().payload, b"zero");
 
-            s.conn
+            // AWS IoT Core supports QoS 0 and 1 only.
+            let qos2 = s
+                .conn
                 .publish("sensors/3", 2, false, b"two".to_vec(), &[])
-                .unwrap();
-            s.wait_packet(Direction::Received, "PUBREC");
-            s.wait_packet(Direction::Sent, "PUBREL");
-            s.wait_packet(Direction::Received, "PUBCOMP");
+                .unwrap_err();
+            assert!(qos2.message.contains("QoS 0 and 1"), "{}", qos2.message);
 
             let err = s
                 .conn
@@ -1456,11 +861,11 @@ mod broker_tests {
     }
 
     #[test]
-    fn requests_after_the_loop_ends_fail_to_queue_or_are_dropped() {
+    fn requests_after_the_connection_ends_fail() {
         let mut s = connect(MqttVersion::V311, Behavior::Refuse);
         s.wait_state(ConnectionState::Error);
-        // The event loop is gone; queuing may still succeed (bounded channel) but must not panic.
-        let _ = s.conn.publish("a/b", 0, false, vec![], &[]);
+        // The connection is gone: requests fail instead of panicking.
+        assert!(s.conn.publish("a/b", 0, false, vec![], &[]).is_err());
         s.conn.disconnect();
         s.wait_state(ConnectionState::Disconnecting);
     }

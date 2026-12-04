@@ -18,6 +18,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The desktop app's MQTT connection runs on the same MQTT client the browser packages use
+  (`iot-mqtt-core`), over TCP and mutual TLS. `rumqttc` is no longer used, which removes an
+  old TLS certificate library with known advisories.
+- Connecting with a certificate on port 443 sends the `x-amzn-mqtt-ca` ALPN that AWS IoT Core
+  requires there.
 - NOTICE lists only the crates release builds link, not test-only ones.
 
 ## [1.5.0] - 2026-12-03
