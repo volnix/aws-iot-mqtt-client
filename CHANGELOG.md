@@ -15,6 +15,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **JavaScript and TypeScript packages** (`scripts/wasm.sh pack`) for the policy simulator,
   connection kits, Device Shadows, AWS IoT calls with credentials the host supplies, and an
   MQTT client over WebSockets (SigV4-presigned) or any transport.
+- **Example web app** (`examples/mqtt-test-client`): a trimmed-down MQTT test client in React
+  and Cloudscape, built only on the WebAssembly packages, with a headless Chrome smoke test.
 
 ### Changed
 

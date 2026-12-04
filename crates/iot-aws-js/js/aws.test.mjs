@@ -99,7 +99,7 @@ test("the TypeScript declarations describe the API", () => {
   const dts = readFileSync(join(dir, "iot_aws_js.d.ts"), "utf8");
   for (const declaration of [
     "export class AwsSession",
-    "static open(credentials: HostCredentials, region: string, on_log?: Function | null): Promise<AwsSession>",
+    "static open(credentials: HostCredentials, region: string, on_log?: (entry: ApiLogEntry) => void): Promise<AwsSession>",
     "export interface ApiLogEntry",
     "listThings(): Promise<ThingList>",
     "provisionCertificate(identity: Identity, policy: PolicyToAttach): Promise<Provisioned>",

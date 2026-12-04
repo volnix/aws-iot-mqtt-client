@@ -1,0 +1,4 @@
+node_modules/
+dist/
+# Built by `npm run wasm` from the Rust crates.
+src/wasm/

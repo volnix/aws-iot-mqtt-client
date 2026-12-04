@@ -278,6 +278,13 @@ The app is free. You pay for the AWS services you use with it, mainly AWS IoT Co
 and messaging; see [AWS IoT Core pricing](https://aws.amazon.com/iot-core/pricing/).
 Certificates and policies created by the app stay in your account until you remove them.
 
+## Use the components in your own app
+
+The app's logic (policy simulator, MQTT client, AWS IoT calls, shadows, connection kits) is a
+set of Rust crates that also build for WebAssembly, with JavaScript/TypeScript packages. See
+[docs/architecture.md](docs/architecture.md), and
+[examples/mqtt-test-client](examples/mqtt-test-client) for an MQTT test client in a web page.
+
 ## Building from source
 
 Most people should download a release. To build the app yourself, iterate on it with hot reload,

@@ -127,6 +127,16 @@ jobs:
           fi
       # WebAssembly tests run in Node (preinstalled on the runner).
       - run: scripts/wasm.sh test
+      # The React example builds against the packages, and they run in a real browser
+      # (headless Chrome, preinstalled on the runner) against a local fake broker.
+      - name: Example web app builds and runs in Chrome
+        working-directory: examples/mqtt-test-client
+        env:
+          CHROME_ARGS: --no-sandbox
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          node scripts/browser-smoke/browser-smoke.mjs
 
   msrv:
     name: Minimum supported Rust version

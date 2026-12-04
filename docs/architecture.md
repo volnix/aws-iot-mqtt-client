@@ -66,7 +66,7 @@ What a browser can and can't do decides how each component is split.
   `SystemTime::now()` panic. Components take the time as a parameter, or use `web-time`
   (`Instant`) and `jiff` (whose `js` feature the final binary enables).
 - **No sockets.** A browser can make HTTPS requests (`fetch`) and open WebSockets, but not TCP
-  connections, so `rumqttc` doesn't build there.
+  connections, so a TCP-based MQTT client doesn't build there.
 - **No client certificates.** Browsers don't let a page present an X.509 client certificate,
   and AWS IoT Core doesn't accept certificate authentication over WebSockets. From a browser,
   MQTT connects over WebSockets signed with SigV4 (IAM or Cognito credentials), or through a
@@ -112,7 +112,16 @@ What a browser can and can't do decides how each component is split.
    transport for `iot-mqtt-core`, so the desktop and the browser run the same MQTT code.
    `rumqttc` is gone, and with it the old `rustls-webpki` and its ignored advisories.
 
+## Example
+
+[`examples/mqtt-test-client`](../examples/mqtt-test-client) is a trimmed-down MQTT test client
+in React and Cloudscape, built only on `iot-aws-js` and `iot-mqtt-js`. Its browser smoke test
+(`npm run test:browser`) runs both packages in headless Chrome against a local fake broker.
+
 ## Next
+
+- **Smaller WebAssembly.** The packages aren't size-optimized yet (no `wasm-opt`), and
+  `iot-aws-js` links every AWS IoT operation the SDK has.
 
 - **Custom authorizers.** `MqttOptions` already takes a username and password; a helper for
   the authorizer query parameters would complete it.

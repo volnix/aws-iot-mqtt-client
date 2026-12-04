@@ -134,6 +134,9 @@ test("the TypeScript declarations describe the API", () => {
     "export function connectWebSocket(url: string, options: MqttOptions, on_event: (event: MqttSessionEvent) => void): MqttSession",
     "export type MqttSessionEvent",
     "export interface MqttOptions",
+    // Optional trailing arguments, so TypeScript callers can leave them out.
+    "publish(topic: string, payload: string | Uint8Array, qos: number, retain?: boolean, user_properties?: [string, string][]): void",
+    "subscribe(filter: string, qos: number, user_properties?: [string, string][]): void",
   ]) {
     assert.ok(dts.includes(declaration), `missing: ${declaration}`);
   }

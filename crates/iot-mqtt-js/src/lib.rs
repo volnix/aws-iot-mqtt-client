@@ -413,8 +413,8 @@ impl MqttSession {
         topic: &str,
         #[wasm_bindgen(unchecked_param_type = "string | Uint8Array")] payload: JsValue,
         qos: u8,
-        retain: Option<bool>,
-        #[wasm_bindgen(unchecked_param_type = "[string, string][] | undefined")]
+        #[wasm_bindgen(unchecked_optional_param_type = "boolean")] retain: Option<bool>,
+        #[wasm_bindgen(unchecked_optional_param_type = "[string, string][]")]
         user_properties: JsValue,
     ) -> Result<(), JsValue> {
         let payload = match payload.as_string() {
@@ -431,7 +431,7 @@ impl MqttSession {
         &self,
         filter: &str,
         qos: u8,
-        #[wasm_bindgen(unchecked_param_type = "[string, string][] | undefined")]
+        #[wasm_bindgen(unchecked_optional_param_type = "[string, string][]")]
         user_properties: JsValue,
     ) -> Result<(), JsValue> {
         let props = properties(user_properties)?;
@@ -443,7 +443,7 @@ impl MqttSession {
     pub fn unsubscribe(
         &self,
         filter: &str,
-        #[wasm_bindgen(unchecked_param_type = "[string, string][] | undefined")]
+        #[wasm_bindgen(unchecked_optional_param_type = "[string, string][]")]
         user_properties: JsValue,
     ) -> Result<(), JsValue> {
         let props = properties(user_properties)?;

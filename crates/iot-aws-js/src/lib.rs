@@ -192,6 +192,7 @@ impl AwsSession {
     pub fn open(
         credentials: Ts<HostCredentials>,
         region: String,
+        #[wasm_bindgen(unchecked_optional_param_type = "(entry: ApiLogEntry) => void")]
         on_log: Option<js_sys::Function>,
     ) -> js_sys::Promise {
         wasm_bindgen_futures::future_to_promise(async move {

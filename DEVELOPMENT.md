@@ -165,6 +165,12 @@ runs their WebAssembly tests in Node and the JavaScript tests of the packed bind
 builds the JavaScript packages into `dist/js/`. The tests need `wasm-bindgen-test-runner` at the
 `wasm-bindgen` version in `Cargo.lock`: `cargo install wasm-bindgen-cli --locked --version <version>`.
 
+### Examples
+
+| Path | What it is |
+| --- | --- |
+| `examples/mqtt-test-client` | A trimmed-down MQTT test client in React and Cloudscape on `iot-aws-js` and `iot-mqtt-js`. `npm run dev` serves it on `127.0.0.1`; `npm run test:browser` runs the packages in headless Chrome |
+
 ### The desktop app
 
 | Path | Responsibility |
