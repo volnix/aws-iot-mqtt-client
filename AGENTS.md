@@ -45,8 +45,11 @@ python3 scripts/generate_notice.py --check   # only fails if dependencies change
 - **Shadows** are read and updated over MQTT as the device (`src/shadow.rs`), never through
   the `UpdateThingShadow`/`DeleteThingShadow` APIs. The only shadow API call is the read-only
   `ListNamedShadowsForThing`. The app doesn't delete shadows.
-- **Writes to AWS** exist only in `src/provision.rs`, behind the user's confirmation in the
-  Create certificate dialog. Don't add others. Never delete or roll back AWS resources.
+- **Writes to AWS** exist only in `src/provision.rs`, each behind the user's confirmation in
+  a dialog: the Create certificate dialog, and the simulator's Create policy dialog
+  (`Session::create_policy`). Don't add others. Never delete or roll back AWS resources.
+- **Public IP lookup** (`src/public_ip.rs`) is the only non-AWS-API request. It runs only when
+  the user clicks "Use my public IP".
 - **Persisted `Settings`** (in `src/app.rs`) use `#[serde(default)]`. New fields need a
   `Default` value. Never persist certificate or key contents, only paths.
 - **User-visible changes** get a line in `CHANGELOG.md`.

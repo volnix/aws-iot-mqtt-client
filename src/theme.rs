@@ -1026,13 +1026,17 @@ fn toast_id() -> egui::Id {
 /// Copies `text` and shows "`what` copied to the clipboard" in a toast (see [`paint_toast`]).
 pub fn copy_to_clipboard(ctx: &egui::Context, text: String, what: &str) {
     ctx.copy_text(text);
+    show_toast(ctx, format!("{what} copied to the clipboard"));
+}
+
+/// Shows `message` briefly in the toast (see [`paint_toast`]).
+pub fn show_toast(ctx: &egui::Context, message: String) {
     let now = ctx.input(|i| i.time);
-    let message = format!("{what} copied to the clipboard");
     ctx.data_mut(|d| d.insert_temp(toast_id(), (message, now)));
     ctx.request_repaint();
 }
 
-/// The current copy toast's message, if one is showing.
+/// The current toast's message, if one is showing.
 pub fn toast_message(ctx: &egui::Context) -> Option<String> {
     let now = ctx.input(|i| i.time);
     ctx.data(|d| d.get_temp::<(String, f64)>(toast_id()))

@@ -492,11 +492,15 @@ fn account_errors_and_missing_requirements() {
 }
 
 /// The simulator tab: load a policy from the account, switch operations, use the connection
-/// context, and expand the trace.
+/// context, check a typed Thing, create the policy, and expand the trace.
 #[test]
 fn simulator_tab_loads_policies_and_evaluates() {
     let rt = Arc::new(Runtime::new().unwrap());
-    let fake = account_fake();
+    let fake = account_fake().json(
+        "POST",
+        "/policies/far-away-policy",
+        json!({ "policyName": "far-away-policy", "policyArn": "arn:p" }),
+    );
     let mut h = harness(test_app(rt, &fake, rustls::RootCertStore::empty(), 1));
     h.run_steps(2);
 
@@ -532,8 +536,45 @@ fn simulator_tab_loads_policies_and_evaluates() {
 
     click_button(&mut h, "Connection context");
     assert!(h.state().sim.show_context);
-    click(&mut h, "Use the Client tab's identity, region, and account");
+    click(&mut h, "Use the Client tab's connection settings");
     assert_eq!(h.state().settings.sim.client_id, "sensor-1");
+    assert_eq!(h.state().settings.sim.thing_type, "Sensor");
+
+    // The account has more Things than the list shows, so a typed name is checked.
+    h.state_mut().settings.sim.thing_name = "missing".into();
+    h.run_steps(2);
+    click_button(&mut h, "Check");
+    wait_until(&mut h, "the failed lookup", |a| {
+        a.sim.thing_lookup_error.is_some()
+    });
+    h.state_mut().settings.sim.thing_name = "far-away".into();
+    h.run_steps(2);
+    click_button(&mut h, "Check");
+    wait_until(&mut h, "the Thing lookup", |a| {
+        a.sim.thing_verified.as_deref() == Some("far-away")
+    });
+    // Choosing a Thing doesn't change the client ID.
+    assert_eq!(h.state().settings.sim.client_id, "sensor-1");
+
+    // Create the edited policy in the account.
+    click_containing(&mut h, "Create policy…");
+    h.run_steps(4);
+    assert_eq!(
+        h.state().sim.create.as_ref().map(|d| d.name.as_str()),
+        Some("far-away-policy")
+    );
+    click_button(&mut h, "Create policy");
+    wait_until(&mut h, "the policy to be created", |a| {
+        a.sim.create.is_none()
+    });
+    assert_eq!(
+        h.state().sim.selected_policy.as_deref(),
+        Some("far-away-policy")
+    );
+    assert_eq!(
+        fake.requests_to("POST", "/policies/far-away-policy").len(),
+        1
+    );
     click_button(&mut h, "How this was decided");
     for op in ["PUBLISH", "SUBSCRIBE", "Receive", "CONNECT"] {
         click(&mut h, op);

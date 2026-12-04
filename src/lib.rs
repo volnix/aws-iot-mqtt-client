@@ -16,6 +16,7 @@ pub mod packet_log;
 pub mod paths;
 pub mod policy_sim;
 pub mod provision;
+pub mod public_ip;
 pub mod shadow;
 pub mod shadow_fields;
 #[cfg(test)]

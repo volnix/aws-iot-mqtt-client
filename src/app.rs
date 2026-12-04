@@ -230,6 +230,20 @@ enum AppMsg {
         name: String,
         result: Result<String, AppError>,
     },
+    /// `DescribeThing` for a Thing name typed in the simulator.
+    SimThingLookup {
+        generation: u64,
+        result: Result<ThingSummary, AppError>,
+    },
+    SimPublicIp {
+        result: Result<std::net::IpAddr, AppError>,
+    },
+    /// `CreatePolicy` from the simulator's Create policy dialog.
+    SimPolicyCreated {
+        name: String,
+        document: String,
+        result: Result<String, AppError>,
+    },
     /// `ListNamedShadowsForThing` for the Thing a connection is using.
     NamedShadows {
         connection_id: u64,
@@ -769,6 +783,17 @@ impl MqttApp {
                 } => self.apply_provision_outcome(identity, policy, outcome),
                 AppMsg::SimPolicies { result } => self.apply_sim_policies(result),
                 AppMsg::SimPolicyDocument { name, result } => self.apply_sim_document(name, result),
+                AppMsg::SimThingLookup { generation, result }
+                    if generation == self.aws.generation =>
+                {
+                    self.apply_sim_thing(result)
+                }
+                AppMsg::SimPublicIp { result } => self.apply_sim_public_ip(result),
+                AppMsg::SimPolicyCreated {
+                    name,
+                    document,
+                    result,
+                } => self.apply_sim_policy_created(ctx, name, document, result),
                 AppMsg::NamedShadows {
                     connection_id,
                     result,
@@ -1288,16 +1313,9 @@ impl MqttApp {
                     );
                 }
                 theme::status_pill(ui, self.state.label(), self.status_color(&p));
-                if let Some(watcher) = &self.theme_watcher {
-                    let color = if watcher.error.is_some() {
-                        p.err
-                    } else {
-                        p.muted
-                    };
-                    theme::pill(ui, "Live theme", color).on_hover_text(format!(
-                        "Design tokens reload when you save {}",
-                        watcher.path().display()
-                    ));
+                // Development only: theme.json reloads live, and a bad edit is flagged here.
+                if let Some(error) = self.theme_watcher.as_ref().and_then(|w| w.error.as_ref()) {
+                    theme::pill(ui, "Theme error", p.err).on_hover_text(error.to_string());
                 }
             });
         });
@@ -2728,6 +2746,7 @@ impl MqttApp {
         theme::set_window_opacity(&ctx, self.settings.window_opacity);
         theme::paint_background(&ctx);
         self.provision_dialog(&ctx);
+        self.sim_create_dialog(&ctx);
         self.cli_dialog(&ctx);
         theme::paint_toast(&ctx);
         self.paint_drop_overlay(&ctx);
@@ -3319,11 +3338,18 @@ mod tests {
             let ctx = egui::Context::default();
             let mut settings = Settings::default();
             settings.sim.retain = true;
-            settings.sim.attributes = "location=Seattle".into();
+            settings.sim.thing_attributes = vec![("location".into(), "Seattle".into())];
+            settings.sim.last_will = true;
+            settings.sim.persistent_session = true;
+            settings.sim.exclusive = true;
+            settings.sim.domain_custom = true;
+            settings.sim.domain_name = "iot.example.com".into();
+            settings.sim.source_ip = "not an ip".into();
             let mut app = MqttApp::with_settings(&ctx, rt.clone(), settings);
             ctx.set_theme(theme);
             app.sim.show_context = true;
             app.sim.show_trace = true;
+            app.sim.show_extra = true;
             app.show_advanced = true;
             app.settings.logs_open = true;
             for op in [

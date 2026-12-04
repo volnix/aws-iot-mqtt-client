@@ -965,7 +965,7 @@ connected with the same client ID.";
 
 /// Trust anchors: the Amazon Root CAs (used by every AWS IoT endpoint) plus the Mozilla root
 /// set, so custom-domain endpoints whose server certificate comes from another public CA work.
-fn root_store() -> RootCertStore {
+pub(crate) fn root_store() -> RootCertStore {
     let mut roots = RootCertStore::empty();
     let pem = AMAZON_ROOT_CAS.concat();
     for cert in CertificateDer::pem_slice_iter(pem.as_bytes()).flatten() {

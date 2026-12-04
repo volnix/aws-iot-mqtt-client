@@ -385,6 +385,38 @@ impl Session {
         Ok(names)
     }
 
+    /// `CreatePolicy`, after checking the name and document locally. Returns the policy ARN.
+    /// Called from the Create certificate dialog and the simulator's Create policy dialog,
+    /// both after the user confirms.
+    pub async fn create_policy(&self, name: &str, document: &str) -> Result<String, AppError> {
+        validate_policy_name(name).map_err(AppError::configuration)?;
+        validate_policy_document(document).map_err(AppError::configuration)?;
+        let out = self
+            .call(
+                "CreatePolicy",
+                format!(
+                    "policyName={name} policyDocument=<{} bytes>",
+                    document.len()
+                ),
+                self.client
+                    .create_policy()
+                    .policy_name(name)
+                    .policy_document(document)
+                    .send(),
+                |o| format!("policyArn={}", o.policy_arn().unwrap_or("?")),
+            )
+            .await
+            .map_err(|e| {
+                if e.message.contains("ResourceAlreadyExistsException") {
+                    AppError::configuration(format!("A policy named \"{name}\" already exists"))
+                        .with_action("Choose another name.")
+                } else {
+                    e
+                }
+            })?;
+        Ok(out.policy_arn().unwrap_or_default().to_owned())
+    }
+
     /// Steps, in order:
     /// 1. `CreatePolicy` (new policy only). Runs first so a bad document or a name collision
     ///    fails before a key pair exists.
@@ -413,21 +445,7 @@ impl Session {
         validate_policy_name(&policy_name).map_err(AppError::configuration)?;
 
         if let PolicyChoice::New { name, document } = &req.policy {
-            validate_policy_document(document).map_err(AppError::configuration)?;
-            self.call(
-                "CreatePolicy",
-                format!(
-                    "policyName={name} policyDocument=<{} bytes>",
-                    document.len()
-                ),
-                self.client
-                    .create_policy()
-                    .policy_name(name)
-                    .policy_document(document)
-                    .send(),
-                |o| format!("policyArn={}", o.policy_arn().unwrap_or("?")),
-            )
-            .await?;
+            self.create_policy(name, document).await?;
             out.completed.push(format!("Created policy {name}"));
         }
 
@@ -924,11 +942,7 @@ mod session_tests {
             ))
             .await;
         let err = outcome.error.unwrap();
-        assert!(
-            err.message.contains("ResourceAlreadyExistsException"),
-            "{}",
-            err.message
-        );
+        assert!(err.message.contains("already exists"), "{}", err.message);
         assert!(outcome.saved.is_none());
         assert!(fake.requests_to("POST", "/keys-and-certificate").is_empty());
         assert!(
