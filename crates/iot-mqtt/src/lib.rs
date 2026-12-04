@@ -18,110 +18,23 @@ use rumqttc::{Outgoing, TlsConfiguration, Transport};
 use rustls::pki_types::pem::{self, PemObject};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::{ClientConfig, RootCertStore};
-use serde::{Deserialize, Serialize};
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 
-use crate::error::{categorize_message, AppError, ErrorCategory};
-use crate::packet_log::{format_payload, Direction, PacketLogEntry, Replay};
-use crate::validators::{
+pub use iot_core::mqtt::*;
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod broker;
+
+use iot_core::error::{categorize_message, AppError, ErrorCategory};
+use iot_core::packet_log::{format_payload, Direction, PacketLogEntry, Replay};
+use iot_core::validators::{
     validate_client_id, validate_endpoint, validate_publish_topic, validate_topic_filter,
 };
 
-pub const DEFAULT_PORT: u16 = 8883;
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 pub const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-pub const KEEP_ALIVE: Duration = Duration::from_secs(30);
-/// AWS IoT Core's maximum session expiry (7 days); the account default is 1 hour.
-pub const MAX_SESSION_EXPIRY_SECS: u32 = 7 * 24 * 60 * 60;
 const LOG_PAYLOAD_MAX: usize = 512;
-
-/// Amazon Trust Services root CAs. AWS IoT ATS endpoints chain to one of these.
-const AMAZON_ROOT_CAS: &[&str] = &[
-    include_str!("../assets/AmazonRootCA1.pem"),
-    include_str!("../assets/AmazonRootCA2.pem"),
-    include_str!("../assets/AmazonRootCA3.pem"),
-    include_str!("../assets/AmazonRootCA4.pem"),
-];
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum MqttVersion {
-    /// MQTT 3.1.1
-    V311,
-    #[default]
-    V5,
-}
-
-impl MqttVersion {
-    pub fn label(self) -> &'static str {
-        match self {
-            MqttVersion::V311 => "MQTT 3.1.1",
-            MqttVersion::V5 => "MQTT 5",
-        }
-    }
-
-    /// "Clean session" in 3.1.1, "Clean start" in 5.
-    pub fn clean_label(self) -> &'static str {
-        match self {
-            MqttVersion::V311 => "Clean session",
-            MqttVersion::V5 => "Clean start",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConnectionState {
-    Disconnected,
-    Connecting,
-    Connected,
-    Disconnecting,
-    Error,
-}
-
-impl ConnectionState {
-    pub fn label(self) -> &'static str {
-        match self {
-            ConnectionState::Disconnected => "Disconnected",
-            ConnectionState::Connecting => "Connecting…",
-            ConnectionState::Connected => "Connected",
-            ConnectionState::Disconnecting => "Disconnecting…",
-            ConnectionState::Error => "Error",
-        }
-    }
-
-    /// True while a connection task is (or may be) alive.
-    pub fn is_active(self) -> bool {
-        matches!(
-            self,
-            ConnectionState::Connecting
-                | ConnectionState::Connected
-                | ConnectionState::Disconnecting
-        )
-    }
-}
-
-/// MQTT 5 User Properties: name/value string pairs, in order (names may repeat).
-pub type UserProperties = Vec<(String, String)>;
-
-/// `[k=v, k2=v2]` for logs; empty when there are none.
-pub fn describe_properties(props: &[(String, String)]) -> String {
-    if props.is_empty() {
-        return String::new();
-    }
-    let pairs: Vec<String> = props.iter().map(|(k, v)| format!("{k}={v}")).collect();
-    format!(" user_properties=[{}]", pairs.join(", "))
-}
-
-/// Message the broker publishes on the client's behalf if it disconnects ungracefully.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LastWill {
-    pub topic: String,
-    pub payload: Vec<u8>,
-    pub qos: u8,
-    pub retain: bool,
-    /// MQTT 5 only.
-    pub user_properties: UserProperties,
-}
 
 #[derive(Clone)]
 pub struct ConnectionConfig {
@@ -216,30 +129,6 @@ impl ConnectionConfig {
         s
     }
 }
-
-#[derive(Debug, Clone)]
-pub struct ReceivedMessage {
-    pub timestamp: ZonedDateTime,
-    pub topic: String,
-    pub payload: Vec<u8>,
-    pub qos: u8,
-    pub retain: bool,
-    /// MQTT 5 User Properties sent with the message.
-    pub user_properties: UserProperties,
-}
-
-#[derive(Debug, Clone)]
-pub enum MqttEvent {
-    State {
-        state: ConnectionState,
-        error: Option<AppError>,
-    },
-    Packet(PacketLogEntry),
-    Message(ReceivedMessage),
-}
-
-/// Receives events tagged with the connection ID that produced them.
-pub type EventSink = Arc<dyn Fn(u64, MqttEvent) + Send + Sync>;
 
 pub fn qos_v5(q: u8) -> rumqttc::v5::mqttbytes::QoS {
     use rumqttc::v5::mqttbytes::QoS;
@@ -438,9 +327,9 @@ impl Connection {
         Ok(Self::start_with_tls(rt, id, config, tls, sink))
     }
 
-    /// Starts connecting with a prepared TLS config. Split from [`Connection::start`] so tests
-    /// can trust a local test broker.
-    pub(crate) fn start_with_tls(
+    /// Starts connecting with a prepared TLS config, for example one that trusts other roots
+    /// (see [`build_tls_config_with_roots`]).
+    pub fn start_with_tls(
         rt: &Handle,
         id: u64,
         config: ConnectionConfig,
@@ -965,9 +854,9 @@ connected with the same client ID.";
 
 /// Trust anchors: the Amazon Root CAs (used by every AWS IoT endpoint) plus the Mozilla root
 /// set, so custom-domain endpoints whose server certificate comes from another public CA work.
-pub(crate) fn root_store() -> RootCertStore {
+pub fn root_store() -> RootCertStore {
     let mut roots = RootCertStore::empty();
-    let pem = AMAZON_ROOT_CAS.concat();
+    let pem = iot_core::root_ca::ALL.concat();
     for cert in CertificateDer::pem_slice_iter(pem.as_bytes()).flatten() {
         // Bundled certificates are verified by a unit test; a failure here can't happen.
         let _ = roots.add(cert);
@@ -986,7 +875,7 @@ pub fn build_tls_config(
 }
 
 /// [`build_tls_config`] with the given trust anchors (tests use a local CA).
-pub(crate) fn build_tls_config_with_roots(
+pub fn build_tls_config_with_roots(
     certificate_pem: &[u8],
     private_key_pem: &[u8],
     roots: RootCertStore,
@@ -1200,15 +1089,6 @@ mod tests {
         assert!(!format!("{:?}", config()).contains("SECRET"));
     }
 
-    #[test]
-    fn bundled_cas_parse() {
-        let pem = AMAZON_ROOT_CAS.concat();
-        let certs: Vec<_> = CertificateDer::pem_slice_iter(pem.as_bytes())
-            .collect::<Result<_, _>>()
-            .unwrap();
-        assert_eq!(certs.len(), 4);
-    }
-
     /// A self-signed certificate and its private key (PEM).
     fn test_identity() -> (Vec<u8>, Vec<u8>) {
         let ck = rcgen::generate_simple_self_signed(vec!["device".into()]).unwrap();
@@ -1234,7 +1114,7 @@ mod tests {
 
     #[test]
     fn root_store_has_amazon_and_public_roots() {
-        assert!(root_store().len() > AMAZON_ROOT_CAS.len());
+        assert!(root_store().len() > iot_core::root_ca::ALL.len());
     }
 
     #[test]
@@ -1347,7 +1227,7 @@ mod tests {
 #[cfg(test)]
 mod broker_tests {
     use super::*;
-    use crate::test_support::broker::{self, Behavior};
+    use crate::broker::{self, Behavior};
     use std::sync::mpsc::{channel, Receiver};
 
     struct Session {

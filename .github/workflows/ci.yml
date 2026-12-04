@@ -87,7 +87,7 @@ jobs:
         # Test-only helpers (the fake AWS endpoints and broker, the UI tests) aren't counted.
         run: >-
           cargo llvm-cov --locked --lcov --output-path lcov.info
-          --ignore-filename-regex '(test_support|ui_tests)\.rs$'
+          --ignore-filename-regex '(test_support|ui_tests|broker)\.rs$'
       - name: Upload to Codecov
         uses: codecov/codecov-action@v5
         with:
@@ -95,6 +95,25 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           # Until the CODECOV_TOKEN secret is set, the upload is skipped without failing CI.
           fail_ci_if_error: false
+
+  wasm:
+    name: Components build for WebAssembly
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: wasm-${{ hashFiles('Cargo.lock') }}
+      # Every component except the native MQTT transport (iot-mqtt) must build for the browser.
+      - run: scripts/wasm.sh build
 
   msrv:
     name: Minimum supported Rust version
@@ -105,7 +124,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y $LINUX_DEPS
       - name: Install Rust (rust-version from Cargo.toml)
         run: |
-          MSRV=$(grep -m1 '^rust-version' Cargo.toml | cut -d'"' -f2)
+          MSRV=$(grep -m1 '^rust-version = ' Cargo.toml | cut -d'"' -f2)
           rustup toolchain install "$MSRV" --profile minimal
           rustup default "$MSRV"
       - run: cargo check --all-targets --locked

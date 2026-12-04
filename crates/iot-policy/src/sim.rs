@@ -28,7 +28,7 @@ use std::net::IpAddr;
 
 use serde_json::Value;
 
-use crate::validators::{validate_publish_topic, validate_topic_filter};
+use iot_core::validators::{validate_publish_topic, validate_topic_filter};
 
 /// AWS IoT policy documents are limited to 2048 characters, excluding whitespace.
 pub const MAX_POLICY_CHARS: usize = 2048;

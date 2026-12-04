@@ -19,8 +19,8 @@ use aws_sdk_iot::error::{DisplayErrorContext, ProvideErrorMetadata, SdkError};
 use aws_sdk_iot::operation::RequestId;
 use aws_sdk_iot::types::ServiceType;
 
-use crate::error::{categorize_message, AppError, ErrorCategory};
-use crate::packet_log::{Direction, PacketLogEntry};
+use iot_core::error::{categorize_message, AppError, ErrorCategory};
+use iot_core::packet_log::{Direction, PacketLogEntry};
 
 /// Timeout applied to each AWS API call (matches the original app's 10 s endpoint timeout).
 pub const API_TIMEOUT: Duration = Duration::from_secs(10);
@@ -74,7 +74,7 @@ pub const IOT_REGIONS: &[&str] = &[
 /// Lists profile names from the shared config and credentials files
 /// (honoring `AWS_CONFIG_FILE` / `AWS_SHARED_CREDENTIALS_FILE`).
 pub fn list_profiles() -> Vec<String> {
-    let home = crate::paths::home_dir().unwrap_or_default();
+    let home = iot_core::paths::home_dir().unwrap_or_default();
     let path = |var: &str, default: &str| {
         std::env::var_os(var)
             .map(PathBuf::from)
@@ -194,8 +194,9 @@ pub async fn open_session(
 }
 
 /// Builds a [`Session`] from a loaded SDK config: checks the region, resolves credentials, and
-/// looks up the caller identity. Split from [`open_session`] so tests can supply the config.
-pub(crate) async fn session_from_config(
+/// looks up the caller identity. Use this instead of [`open_session`] to supply credentials,
+/// region, or an HTTP client from elsewhere (for example a host page, or test fakes).
+pub async fn session_from_config(
     config: aws_config::SdkConfig,
     profile: Option<&str>,
     log: ApiLogSink,

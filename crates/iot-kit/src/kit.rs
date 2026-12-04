@@ -13,13 +13,13 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use rustls::pki_types::pem::PemObject;
-use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use rustls_pki_types::pem::PemObject;
+use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 
-use crate::mqtt::{LastWill, MqttVersion};
+use iot_core::mqtt::{LastWill, MqttVersion};
 
 /// Amazon Root CA 1, which AWS IoT Core's ATS endpoints chain to.
-pub const AMAZON_ROOT_CA1: &str = include_str!("../assets/AmazonRootCA1.pem");
+pub const AMAZON_ROOT_CA1: &str = iot_core::root_ca::AMAZON_ROOT_CA1;
 
 /// One subscription in the session, with the QoS and User Properties it was made with.
 #[derive(Debug, Clone, PartialEq, Eq)]

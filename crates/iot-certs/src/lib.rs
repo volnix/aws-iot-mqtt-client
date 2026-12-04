@@ -5,11 +5,11 @@
 
 use std::path::Path;
 
-use rustls::pki_types::pem::{self, PemObject};
-use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use rustls_pki_types::pem::{self, PemObject};
+use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 use sha2::{Digest, Sha256};
 
-use crate::error::AppError;
+use iot_core::error::AppError;
 
 /// A parsed client certificate.
 #[derive(Debug, Clone)]
@@ -140,7 +140,7 @@ mod tests {
     use super::*;
 
     // Amazon Root CA 1 — a real, public certificate used here only as parse-test input.
-    const SAMPLE_CERT: &[u8] = include_bytes!("../assets/AmazonRootCA1.pem");
+    const SAMPLE_CERT: &[u8] = iot_core::root_ca::AMAZON_ROOT_CA1.as_bytes();
 
     #[test]
     fn parses_certificate_and_computes_id() {

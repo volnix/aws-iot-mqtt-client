@@ -40,6 +40,9 @@ confidence-threshold = 0.9
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# The component crates under crates/ are path dependencies with no version. They're never
+# published (publish = false), so this is allowed for them only.
+allow-wildcard-paths = true
 
 [sources]
 # Only crates.io; no git or private registries.

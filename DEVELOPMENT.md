@@ -120,7 +120,8 @@ Until the secret exists, the upload step is skipped without failing CI. To see c
 `cargo install cargo-llvm-cov`, then `cargo llvm-cov --open`.
 
 The tests run offline. AWS calls go to an in-process fake of the AWS endpoints, and MQTT
-connections go to a small TLS test broker on `127.0.0.1`, both in `src/test_support.rs`. UI
+connections go to a small TLS test broker on `127.0.0.1` (`iot_aws::test_support` and
+`iot_mqtt::broker`, behind each crate's `test-support` feature). UI
 tests in `src/app/ui_tests.rs` drive the real window with
 [`egui_kittest`](https://crates.io/crates/egui_kittest), clicking widgets by their accessible
 labels.
@@ -136,35 +137,42 @@ pitfalls.
 
 ## Project layout
 
+The repository is a Cargo workspace. The desktop app is the root package; everything it does
+that isn't UI lives in component crates under `crates/`, so other front ends can reuse them.
+See [docs/architecture.md](docs/architecture.md) for the design and the WebAssembly support.
+
+### Component crates
+
+| Crate | Responsibility | WebAssembly |
+| --- | --- | --- |
+| `crates/iot-core` | Categorized errors, input validation, the MQTT model (versions, state, Last Will, events), packet log and payload formatting, trace export, Amazon root CAs, platform directories | ✔ |
+| `crates/iot-certs` | PEM certificate and key parsing, certificate ID (SHA-256 of the DER) | ✔ |
+| `crates/iot-policy` | `sim`: offline policy evaluation for MQTT operations. `templates`: best-practice policies, ARN scopes, policy name and document checks | ✔ |
+| `crates/iot-shadow` | Device Shadow topics, payloads, response handling, and delta; the shadow form editor's typed fields | ✔ |
+| `crates/iot-kit` | Connection kits (C for coreMQTT v5 and v2, Python, MicroPython) and `mosquitto_pub`/`mosquitto_sub` commands | ✔ |
+| `crates/iot-aws` | Profile discovery, credential resolution, logged IoT/STS/data-plane calls, endpoint discovery, certificate provisioning. `test_support` (feature `test-support`): fake AWS endpoints | — |
+| `crates/iot-mqtt` | MQTT 3.1.1 and 5 connections over mutual TLS (rumqttc + rustls). `broker` (feature `test-support`): a TLS test broker | native only |
+
+`scripts/wasm.sh build` builds the ✔ crates for `wasm32-unknown-unknown`, as CI does.
+
+### The desktop app
+
 | Path | Responsibility |
 | --- | --- |
+| `src/lib.rs` | Re-exports the component crates under the module names the app uses (`crate::mqtt`, `crate::policy_sim`, ...) |
 | `src/app.rs` | egui UI; background work runs on a tokio runtime and reports back over a channel |
 | `src/app/settings_view.rs` | The Settings view: AWS profile, certificate folder, appearance, logging |
 | `src/app/simulator.rs` | The Policy simulator tab |
 | `src/app/shadows.rs` | The Shadows tab: loads the connected Thing's shadows and sends updates |
-| `src/trace_export.rs` | Exports the MQTT log as a JSON or text trace |
-| `src/kit.rs` | Connection kits: C (coreMQTT v5 and v2), Python (paho-mqtt), and MicroPython (umqtt.simple) code and READMEs |
 | `src/app/kit_view.rs` | The Connection kit view |
-| `src/cli_export.rs` | `mosquitto_pub`/`mosquitto_sub` commands for a publish or subscribe, quoted for POSIX shells or PowerShell |
 | `src/app/cli_dialog.rs` | The "Copy as mosquitto_pub/sub" dialog |
-| `src/shadow.rs` | Device Shadow topics, payloads, response handling, and delta (no UI or network) |
-| `src/shadow_fields.rs` | The shadow form editor's typed fields: conversion to and from JSON, and validation |
-| `src/policy_sim.rs` | Offline policy evaluation for MQTT operations (no UI or AWS dependencies) |
 | `src/public_ip.rs` | The simulator's "Use my public IP" lookup (one HTTPS GET to checkip.amazonaws.com) |
-| `src/aws.rs` | Profile discovery, credential resolution, logged IoT/STS/data-plane calls (including listing named shadows), endpoint discovery |
-| `src/provision.rs` | Certificate creation workflow, default policy template, local credential storage |
-| `src/mqtt.rs` | MQTT 3.1.1 and 5 connections over mTLS (rumqttc + rustls), state machine, packet descriptions |
-| `src/certs.rs` | PEM certificate/key parsing, certificate ID (SHA-256 of DER) |
 | `src/theme.rs` | Glass design tokens (from `assets/theme.json`), live reload, painted background, shared widgets, contrast tests |
 | `src/fonts.rs` | Loads the system UI font at runtime, with egui's fonts as fallbacks |
 | `src/icons.rs` | Icon glyphs, with a test that every UI glyph exists in the bundled fonts |
-| `src/packet_log.rs` | Bounded packet log and payload formatting |
-| `src/validators.rs` | Client ID, endpoint, and topic validation |
-| `src/error.rs` | Categorized errors with details and suggested actions |
-| `src/paths.rs` | Platform home and cache directories |
-| `scripts/` | `dev.py` (rebuild and relaunch on save), `package.py` (release archives), `generate_notice.py`, `draw_icon.py` and `make_icons.py` (app icon) |
+| `scripts/` | `dev.py` (rebuild and relaunch on save), `package.py` (release archives), `generate_notice.py`, `wasm.sh` (WebAssembly builds), `draw_icon.py` and `make_icons.py` (app icon) |
 | `build.rs` | Embeds the icon in the Windows `.exe` |
-| `assets/` | Amazon Root CA 1–4 (TLS trust anchors, plus the Mozilla root set for custom domains) and `theme.json` design tokens |
+| `assets/` | The app icon and `theme.json` design tokens. The Amazon root CAs are in `crates/iot-core/assets/` |
 
 ## Releasing
 

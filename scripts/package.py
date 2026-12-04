@@ -52,8 +52,9 @@ def run(cmd, env=None) -> None:
 
 
 def crate_version() -> str:
+    # The app and its component crates share [workspace.package]'s version.
     text = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
-    package = text.split("[package]", 1)[1].split("\n[", 1)[0]
+    package = text.split("[workspace.package]", 1)[1].split("\n[", 1)[0]
     match = re.search(r'^version\s*=\s*"([^"]+)"', package, re.M)
     if not match:
         sys.exit("Couldn't find the package version in Cargo.toml")

@@ -1,0 +1,25 @@
+# Copyright 2026 Nick Volgas
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "iot-policy"
+description = "Offline AWS IoT Core policy simulator for MQTT operations, plus best-practice policy templates. No I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+iot-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

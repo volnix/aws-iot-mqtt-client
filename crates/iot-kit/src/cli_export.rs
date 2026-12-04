@@ -8,7 +8,7 @@
 //! will, and certificate and key *files* as the app's connection. Key contents are never
 //! included. See <https://mosquitto.org/man/mosquitto_pub-1.html>.
 
-use crate::mqtt::{LastWill, MqttVersion};
+use iot_core::mqtt::{LastWill, MqttVersion};
 
 /// Amazon Root CA 1, which AWS IoT Core's ATS endpoints chain to. The command expects it next
 /// to where it's run; the first line of the snippet downloads it.

@@ -1,0 +1,44 @@
+# Copyright 2026 Nick Volgas
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "iot-aws"
+description = "AWS IoT control-plane calls (discovery, Things, policies, certificate provisioning) with request logging."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+iot-core.workspace = true
+iot-policy.workspace = true
+aws-config.workspace = true
+aws-sdk-iot.workspace = true
+aws-sdk-sts.workspace = true
+aws-sdk-iotdataplane.workspace = true
+aws-credential-types.workspace = true
+tokio = { workspace = true, features = ["time"] }
+serde_json.workspace = true
+jiff.workspace = true
+# Test support (feature "test-support"): canned AWS responses with no network.
+aws-smithy-http-client = { workspace = true, optional = true }
+aws-smithy-types = { workspace = true, optional = true }
+http = { workspace = true, optional = true }
+
+
+[features]
+test-support = ["dep:aws-smithy-http-client", "dep:aws-smithy-types", "dep:http", "aws-credential-types/test-util"]
+
+[dev-dependencies]
+aws-credential-types = { workspace = true, features = ["test-util"] }
+aws-smithy-http-client.workspace = true
+aws-smithy-types.workspace = true
+http.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+
+[lints]
+workspace = true

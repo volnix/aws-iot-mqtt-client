@@ -1,43 +1,96 @@
 [package]
 name = "aws-iot-mqtt-client"
-version = "1.5.0"
-edition = "2021"
-rust-version = "1.95"
 description = "Cross-platform desktop MQTT 3.1.1/5 client for AWS IoT Core"
-authors = ["Nick Volgas"]
-license = "Apache-2.0"
-repository = "https://github.com/volnix/aws-iot-mqtt-client"
 readme = "README.md"
 keywords = ["aws", "iot", "mqtt", "desktop"]
 categories = ["gui", "network-programming"]
 publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
 
 [[bin]]
 name = "aws-iot-mqtt-client"
 path = "src/main.rs"
 
-[dependencies]
+# The desktop app is the root package. Its logic lives in the component crates under crates/,
+# which build for native targets and (except iot-mqtt) for wasm32-unknown-unknown. See
+# docs/architecture.md.
+[workspace]
+resolver = "2"
+members = [".", "crates/*"]
+# Plain `cargo test`, `cargo clippy`, and `cargo build` cover every crate, not just the app.
+default-members = [".", "crates/*"]
+
+[workspace.package]
+# One version for the app and every component crate (scripts/package.py checks it).
+version = "1.5.0"
+edition = "2021"
+rust-version = "1.95"
+license = "Apache-2.0"
+authors = ["Nick Volgas"]
+repository = "https://github.com/volnix/aws-iot-mqtt-client"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.dependencies]
+# Component crates.
+iot-core = { path = "crates/iot-core" }
+iot-certs = { path = "crates/iot-certs" }
+iot-policy = { path = "crates/iot-policy" }
+iot-shadow = { path = "crates/iot-shadow" }
+iot-kit = { path = "crates/iot-kit" }
+iot-aws = { path = "crates/iot-aws" }
+iot-mqtt = { path = "crates/iot-mqtt" }
+
 # The AWS SDK crates' default "rustls" feature pulls in a legacy HTTPS stack (rustls 0.21, hyper
 # 0.14) with known advisories; "default-https-client" is the current rustls 0.23 client.
-eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "persistence", "accesskit", "clipboard"] }
-egui = { version = "0.37", features = ["monochrome_emoji_fonts"] }
 aws-config = { version = "1.13", features = ["behavior-version-latest"] }
 aws-sdk-iot = { version = "1.135", default-features = false, features = ["default-https-client", "rt-tokio", "behavior-version-latest"] }
 aws-sdk-sts = { version = "1.124", default-features = false, features = ["default-https-client", "rt-tokio", "behavior-version-latest"] }
 aws-sdk-iotdataplane = { version = "1.121", default-features = false, features = ["default-https-client", "rt-tokio", "behavior-version-latest"] }
 # Distinguishes "no credentials" from other credential failures.
 aws-credential-types = "1"
+aws-smithy-http-client = { version = "1", default-features = false, features = ["test-util"] }
+aws-smithy-types = "1"
+http = "1"
 rumqttc = { version = "0.25", default-features = false, features = ["use-rustls"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+tokio = "1"
+tokio-rustls = { version = "0.26", default-features = false }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-pki-types = { version = "1", features = ["std"] }
 webpki-roots = "1"
 sha2 = "0.11"
 x509-parser = "0.18"
-rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-thiserror = "2"
 jiff = "1"
+# std::time::Instant panics on wasm32-unknown-unknown; this is the same type natively.
+web-time = "1"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+proptest = "1"
+tempfile = "3"
+
+[dependencies]
+iot-core.workspace = true
+iot-certs.workspace = true
+iot-policy.workspace = true
+iot-shadow.workspace = true
+iot-kit.workspace = true
+iot-aws.workspace = true
+iot-mqtt.workspace = true
+eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "persistence", "accesskit", "clipboard"] }
+egui = { version = "0.37", features = ["monochrome_emoji_fonts"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync"] }
+rustls.workspace = true
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+serde.workspace = true
+serde_json.workspace = true
+jiff.workspace = true
 
 # Blurs what's behind the transparent window (macOS vibrancy, Windows 11 Mica).
 window-vibrancy = "0.8"
@@ -48,21 +101,15 @@ raw-window-handle = "0.6"
 objc2 = "0.6"
 
 # Embeds the icon in the Windows .exe (build.rs). Only built on Windows.
-
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
 
 [dev-dependencies]
-rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
-proptest = "1"
-tempfile = "3"
-# Offline fakes for AWS SDK calls in tests (no network, no credentials).
-aws-smithy-http-client = { version = "1", default-features = false, features = ["test-util"] }
-aws-smithy-types = "1"
-aws-credential-types = { version = "1", features = ["test-util"] }
-http = "1"
-tokio = { version = "1", features = ["test-util", "net", "io-util"] }
-# Local TLS endpoint for the fake MQTT broker in tests.
-tokio-rustls = { version = "0.26", default-features = false }
+iot-aws = { workspace = true, features = ["test-support"] }
+iot-mqtt = { workspace = true, features = ["test-support"] }
+aws-config.workspace = true
+rcgen.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util", "net", "io-util"] }
 # Drives the UI in tests: finds widgets by label and clicks or types into them.
 egui_kittest = "0.37"

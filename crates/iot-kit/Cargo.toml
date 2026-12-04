@@ -1,0 +1,26 @@
+# Copyright 2026 Nick Volgas
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "iot-kit"
+description = "Generates device connection kits (C for FreeRTOS, Python, MicroPython) and AWS CLI commands for an MQTT session."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+iot-core.workspace = true
+rustls-pki-types.workspace = true
+serde_json.workspace = true
+
+
+[dev-dependencies]
+rcgen.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

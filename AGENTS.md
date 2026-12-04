@@ -6,14 +6,17 @@ releasing.
 
 ## Before you finish any change
 
-Run what CI runs. All four must pass:
+Run what CI runs. All five must pass:
 
 ```sh
-cargo fmt --check
+cargo fmt --all --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
+scripts/wasm.sh build                        # components build for the browser
 python3 scripts/generate_notice.py --check   # only fails if dependencies changed
 ```
+
+`cargo test` and `cargo clippy` cover every crate in the workspace (`default-members`).
 
 - To see a UI change in a running app, use `python3 scripts/dev.py`. It rebuilds and relaunches
   on save, and `assets/theme.json` edits apply live without a rebuild.
@@ -21,6 +24,18 @@ python3 scripts/generate_notice.py --check   # only fails if dependencies change
   right, and rely on the headless render test (below).
 
 ## Project rules
+
+- **Workspace:** the app is the root package; its logic lives in component crates under
+  `crates/` (see [docs/architecture.md](docs/architecture.md)).
+  - Keep logic in the components and UI in the app. A component must not depend on egui,
+    the app, or a specific host.
+  - Every crate except `iot-mqtt` must build for `wasm32-unknown-unknown`: run
+    `scripts/wasm.sh build`. In those crates, don't use `std::time::Instant` or
+    `SystemTime::now()` (they panic in a browser); take the time as a parameter or use
+    `web-time`. Don't enable `jiff/js` or `getrandom/wasm_js` in a library; binaries do that.
+  - Shared dependency versions go in the root `[workspace.dependencies]`.
+  - Test helpers that other crates need go behind a `test-support` feature, enabled from
+    `[dev-dependencies]`.
 
 - **Public repo:** never add internal hostnames, account IDs, credentials, personal paths, or
   internal tool names. Use `123456789012` as the example account ID.
@@ -39,13 +54,13 @@ python3 scripts/generate_notice.py --check   # only fails if dependencies change
   the vulnerable code isn't reachable, and record why in its `reason`.
 - **Time:** use `jiff` (`ZonedDateTime`, `strftime`). `chrono` was removed as unmaintained.
 - **AWS calls:**
-  - Every call goes through `Session::call` in `src/aws.rs`, which handles the timeout,
+  - Every call goes through `Session::call` in `crates/iot-aws/src/session.rs`, which handles the timeout,
     request/response logging, and request IDs.
   - Never put secrets, PEMs, or private keys in its request string or summary closure.
-- **Shadows** are read and updated over MQTT as the device (`src/shadow.rs`), never through
+- **Shadows** are read and updated over MQTT as the device (`crates/iot-shadow`), never through
   the `UpdateThingShadow`/`DeleteThingShadow` APIs. The only shadow API call is the read-only
   `ListNamedShadowsForThing`. The app doesn't delete shadows.
-- **Writes to AWS** exist only in `src/provision.rs`, each behind the user's confirmation in
+- **Writes to AWS** exist only in `crates/iot-aws/src/provision.rs`, each behind the user's confirmation in
   a dialog: the Create certificate dialog, and the simulator's Create policy dialog
   (`Session::create_policy`). Don't add others. Never delete or roll back AWS resources.
 - **Public IP lookup** (`src/public_ip.rs`) is the only non-AWS-API request. It runs only when
@@ -116,16 +131,16 @@ python3 scripts/generate_notice.py --check   # only fails if dependencies change
   - Widgets scrolled out of a `ScrollArea` still report a rect. Call `node.scroll_to_me()`
     and step before clicking them.
   - A modal needs a few `run_steps` after opening before its contents are in the tree.
-- **MQTT protocol versions:** `src/mqtt.rs` has separate MQTT 3.1.1 (`rumqttc`) and MQTT 5
+- **MQTT protocol versions:** `crates/iot-mqtt` has separate MQTT 3.1.1 (`rumqttc`) and MQTT 5
   (`rumqttc::v5`) drivers. Their `QoS`, `Packet`, and error types are distinct. Change both,
   and keep `unreachable_endpoint_reports_error` covering both.
-- **Connection kits (`src/kit.rs`):**
+- **Connection kits (`crates/iot-kit`):**
   - `kit::tests` compiles the C kit against stand-ins for coreMQTT v2 and v5, and checks the
     Python kits with `py_compile`. They skip if `cc` or Python is missing.
   - After changing the C kit, also compile it against the real coreMQTT headers (main is v5,
     tag `v2.3.1` is v2), with `-DMQTT_DO_NOT_USE_CUSTOM_CONFIG` and the `source/include` and
     `source/interface` folders on the include path. The stand-ins can drift from the real API.
-- **Policy simulator (`src/policy_sim.rs`):**
+- **Policy simulator (`crates/iot-policy`):**
   - Its semantics follow the AWS IoT policy docs, and many tests mirror AWS doc examples.
     Don't change evaluation rules without citing the docs.
   - A variable with no value means the statement doesn't match.
