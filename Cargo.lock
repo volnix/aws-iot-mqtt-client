@@ -2600,6 +2600,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "iot-aws-js"
+version = "1.5.0"
+dependencies = [
+ "aws-credential-types",
+ "iot-aws",
+ "iot-core",
+ "iot-policy",
+ "jiff",
+ "js-sys",
+ "send_wrapper",
+ "serde",
+ "tsify",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wasm-bindgen-test",
+]
+
+[[package]]
 name = "iot-certs"
 version = "1.5.0"
 dependencies = [

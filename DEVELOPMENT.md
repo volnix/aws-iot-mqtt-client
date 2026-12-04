@@ -154,6 +154,7 @@ See [docs/architecture.md](docs/architecture.md) for the design and the WebAssem
 | `crates/iot-policy-js` | JavaScript/TypeScript bindings for `iot-policy` (`wasm-bindgen`, TypeScript types from `tsify`). `scripts/wasm.sh pack` builds the package into `dist/js/` | wasm only |
 | `crates/iot-kit-js` | JavaScript/TypeScript bindings for `iot-kit`: connection kits (file contents as `Uint8Array`) and mosquitto commands | wasm only |
 | `crates/iot-shadow-js` | JavaScript/TypeScript bindings for `iot-shadow`: topics, update payloads, delta, form fields, and a `ShadowTracker` for responses the caller receives | wasm only |
+| `crates/iot-aws-js` | JavaScript/TypeScript bindings for `iot-aws`: an `AwsSession` opened with host credentials, for Things, endpoints, named shadows, policies, and provisioning (keys returned, not stored) | wasm only |
 | `crates/iot-mqtt` | MQTT 3.1.1 and 5 connections over mutual TLS (rumqttc + rustls). `broker` (feature `test-support`): a TLS test broker | native only |
 
 `scripts/wasm.sh build` builds the ✔ crates for `wasm32-unknown-unknown`, and `scripts/wasm.sh test`

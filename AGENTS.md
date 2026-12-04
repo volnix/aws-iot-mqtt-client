@@ -73,7 +73,8 @@ python3 scripts/generate_notice.py --check   # only fails if dependencies change
   `ListNamedShadowsForThing`. The app doesn't delete shadows.
 - **Writes to AWS** exist only in `crates/iot-aws/src/provision.rs`, each behind the user's confirmation in
   a dialog: the Create certificate dialog, and the simulator's Create policy dialog
-  (`Session::create_policy`). Don't add others. Never delete or roll back AWS resources.
+  (`Session::create_policy`). `iot-aws-js` exposes the same two writes and documents that the
+  caller must confirm first. Don't add others. Never delete or roll back AWS resources.
 - **Public IP lookup** (`src/public_ip.rs`) is the only non-AWS-API request. It runs only when
   the user clicks "Use my public IP".
 - **Persisted `Settings`** (in `src/app.rs`) use `#[serde(default)]`. New fields need a
