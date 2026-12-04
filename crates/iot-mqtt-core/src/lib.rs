@@ -463,13 +463,26 @@ impl MqttClient {
         Ok(())
     }
 
-    /// Queues an UNSUBSCRIBE for one topic filter.
-    pub fn unsubscribe(&mut self, filter: &str, now: Instant) -> Result<(), AppError> {
+    /// Queues an UNSUBSCRIBE for one topic filter. `user_properties` are sent with MQTT 5.
+    pub fn unsubscribe(
+        &mut self,
+        filter: &str,
+        user_properties: &[(String, String)],
+        now: Instant,
+    ) -> Result<(), AppError> {
         self.require_connected()?;
         validate_topic_filter(filter).map_err(AppError::configuration)?;
         let pkid = self.take_packet_id();
         let mut packet = UnsubscribePacket::new(pkid).add_filter(filter);
         packet.protocol_version = self.version_byte();
+        let props = if self.v5() {
+            describe_properties(user_properties)
+        } else {
+            String::new()
+        };
+        if self.v5() {
+            packet.properties = properties_with(user_properties);
+        }
         self.pending.insert(
             pkid,
             Pending::Unsubscribe {
@@ -480,7 +493,7 @@ impl MqttClient {
         self.log(PacketLogEntry::new(
             Direction::Sent,
             "UNSUBSCRIBE",
-            format!("pkid={pkid} filter={filter}"),
+            format!("pkid={pkid} filter={filter}{props}"),
         ));
         Ok(())
     }

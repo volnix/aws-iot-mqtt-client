@@ -403,8 +403,14 @@ impl MqttSession {
     }
 
     /// Unsubscribes from a topic filter.
-    pub fn unsubscribe(&self, filter: &str) -> Result<(), JsValue> {
-        self.with(|c, now| c.unsubscribe(filter, now))
+    pub fn unsubscribe(
+        &self,
+        filter: &str,
+        #[wasm_bindgen(unchecked_param_type = "[string, string][] | undefined")]
+        user_properties: JsValue,
+    ) -> Result<(), JsValue> {
+        let props = properties(user_properties)?;
+        self.with(|c, now| c.unsubscribe(filter, &props, now))
             .map_err(|e| js_error(&e))
     }
 

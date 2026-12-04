@@ -239,10 +239,16 @@ fn publishes_and_subscribes_with_acks() {
         suback.details
     );
 
-    client.unsubscribe("sensors/#", now).unwrap();
+    client
+        .unsubscribe("sensors/#", &[("why".into(), "done".into())], now)
+        .unwrap();
     let Packet::Unsubscribe(u) = &sent(&client.take_outgoing(), 5)[0] else {
         panic!()
     };
+    assert_eq!(
+        user_properties_of(&u.properties),
+        [("why".into(), "done".into())]
+    );
     client.handle_bytes(
         &encode(&UnsubAckPacket::new(u.packet_id).add_success()),
         now,
