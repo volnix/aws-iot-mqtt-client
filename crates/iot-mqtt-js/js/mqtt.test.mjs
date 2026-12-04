@@ -64,7 +64,7 @@ for (const version of ["V5", "V311"]) {
     }
     session.unsubscribe("sensors/#");
     session.disconnect();
-    assert.equal(transport.closed, true);
+    await until(() => transport.closed, "the transport to close");
     await until(() => session.state === "disconnected", "the close");
     assert.deepEqual(states(events), ["connecting", "connected", "disconnecting", "disconnected"]);
   });
@@ -77,7 +77,7 @@ test("a refused connection reports an authentication error and closes", async ()
   const failure = events.find((e) => e.type === "state" && e.error).error;
   assert.equal(failure.category, "Authentication");
   assert.match(failure.action, /IAM policy/);
-  assert.equal(transport.closed, true);
+  await until(() => transport.closed, "the transport to close");
 });
 
 test("bad calls throw an Error with a category", () => {
@@ -120,6 +120,10 @@ test("a WebSocket that can't connect reports a network error", async () => {
   await until(() => session.state === "error", "the failure");
   const failure = events.find((e) => e.type === "state" && e.error).error;
   assert.equal(failure.category, "Network");
+  // The socket's later events (error, then close) arrive after the handlers detach.
+  await new Promise((r) => setTimeout(r, 100));
+  session.free();
+  await new Promise((r) => setTimeout(r, 50));
   assert.throws(() => mqtt.connectWebSocket("not a url", { client_id: "c" }, () => {}), (e) => e.category === "Configuration");
 });
 

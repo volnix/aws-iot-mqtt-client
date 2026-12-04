@@ -202,6 +202,28 @@ struct Inner {
     closing: bool,
 }
 
+impl Inner {
+    /// Stops the WebSocket (if any) from calling the handlers.
+    fn detach_socket_handlers(&mut self) {
+        if self.socket_handlers.is_empty() {
+            return;
+        }
+        for name in ["onopen", "onmessage", "onclose", "onerror"] {
+            let _ = js_sys::Reflect::set(&self.transport, &name.into(), &JsValue::NULL);
+        }
+    }
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        // The handlers are about to be freed: the socket mustn't call them afterwards.
+        self.detach_socket_handlers();
+        if let (Some(timer), Some(clear)) = (self.timer.take(), global("clearTimeout")) {
+            let _ = clear.call1(&JsValue::UNDEFINED, &timer);
+        }
+    }
+}
+
 /// An MQTT session over a transport the caller provides.
 #[wasm_bindgen]
 pub struct MqttSession {
@@ -248,7 +270,21 @@ fn flush(inner: &Rc<RefCell<Inner>>) {
         }
     }
     if close {
-        let _ = close_fn.call0(&transport);
+        // Close on the next task: flush can run inside a transport callback, and some
+        // transports (Node's WebSocket) dispatch events synchronously from close().
+        let closer = Closure::once_into_js(move || {
+            let _ = close_fn.call0(&transport);
+        });
+        match global("setTimeout") {
+            Some(set_timeout) => {
+                let _ = set_timeout.call2(&JsValue::UNDEFINED, &closer, &JsValue::from_f64(0.0));
+            }
+            None => {
+                let _ = closer
+                    .unchecked_ref::<js_sys::Function>()
+                    .call0(&JsValue::UNDEFINED);
+            }
+        }
     }
     schedule(inner, deadline);
 }
@@ -353,11 +389,12 @@ impl MqttSession {
     pub fn closed(&self, reason: Option<String>) {
         self.with(|c, _| c.transport_closed(reason.as_deref()));
         let mut i = self.inner.borrow_mut();
-        i.socket_handlers.clear();
+        // This may run inside one of the WebSocket's handlers, so detach them instead of
+        // dropping them; they're dropped with the session.
+        i.detach_socket_handlers();
         if let (Some(timer), Some(clear)) = (i.timer.take(), global("clearTimeout")) {
             let _ = clear.call1(&JsValue::UNDEFINED, &timer);
         }
-        i.timer_callback = None;
     }
 
     /// Call when the transport fails to open or errors.
