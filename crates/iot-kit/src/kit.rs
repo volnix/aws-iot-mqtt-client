@@ -17,20 +17,26 @@ use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 
 use iot_core::mqtt::{LastWill, MqttVersion};
+use serde::{Deserialize, Serialize};
 
 /// Amazon Root CA 1, which AWS IoT Core's ATS endpoints chain to.
 pub const AMAZON_ROOT_CA1: &str = iot_core::root_ca::AMAZON_ROOT_CA1;
 
 /// One subscription in the session, with the QoS and User Properties it was made with.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify))]
 pub struct KitSubscription {
     pub filter: String,
     pub qos: u8,
     pub user_properties: Vec<(String, String)>,
 }
 
-/// The session a kit reproduces.
-#[derive(Debug, Clone)]
+/// The session a kit reproduces. When read (for example from JavaScript), missing fields take
+/// the [`Default`] values: port 8883, MQTT 5, clean session, 30 s keep-alive.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify))]
 pub struct KitInput {
     pub endpoint: String,
     pub port: u16,
@@ -48,7 +54,27 @@ pub struct KitInput {
     pub private_key_pem: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+impl Default for KitInput {
+    fn default() -> Self {
+        Self {
+            endpoint: String::new(),
+            port: iot_core::mqtt::DEFAULT_PORT,
+            client_id: String::new(),
+            version: MqttVersion::V5,
+            clean_session: true,
+            session_expiry_secs: None,
+            keep_alive_secs: iot_core::mqtt::KEEP_ALIVE.as_secs() as u16,
+            last_will: None,
+            user_properties: Vec::new(),
+            subscriptions: Vec::new(),
+            certificate_pem: String::new(),
+            private_key_pem: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify))]
 pub enum Language {
     /// C for FreeRTOS, with coreMQTT.
     #[default]

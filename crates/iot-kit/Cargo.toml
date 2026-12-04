@@ -16,7 +16,14 @@ publish = false
 iot-core.workspace = true
 rustls-pki-types.workspace = true
 serde_json.workspace = true
+serde.workspace = true
+# Feature "ts": TypeScript types for the JavaScript bindings (crates/iot-kit-js).
+tsify = { workspace = true, optional = true }
+wasm-bindgen = { workspace = true, optional = true }
 
+
+[features]
+ts = ["dep:tsify", "dep:wasm-bindgen", "iot-core/ts"]
 
 [dev-dependencies]
 rcgen.workspace = true

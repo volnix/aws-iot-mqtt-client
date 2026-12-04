@@ -18,11 +18,11 @@ set -eu
 cd "$(dirname "$0")/.."
 
 # Every crate except the desktop app (the root package) and the native MQTT transport.
-CRATES="iot-core iot-certs iot-policy iot-shadow iot-kit iot-aws iot-policy-js"
+CRATES="iot-core iot-certs iot-policy iot-shadow iot-kit iot-aws iot-policy-js iot-kit-js"
 # Crates with tests that run in WebAssembly, as "crate:test-target" pairs.
-WASM_TESTS="iot-aws:browser iot-policy-js:js"
+WASM_TESTS="iot-aws:browser iot-policy-js:js iot-kit-js:js"
 # JavaScript binding crates. Each has JavaScript tests in crates/<crate>/js/*.test.mjs.
-JS_CRATES="iot-policy-js"
+JS_CRATES="iot-policy-js iot-kit-js"
 
 pack() {
     target=$1

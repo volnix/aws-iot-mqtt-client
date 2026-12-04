@@ -20,6 +20,7 @@ pub const KEEP_ALIVE: Duration = Duration::from_secs(30);
 pub const MAX_SESSION_EXPIRY_SECS: u32 = 7 * 24 * 60 * 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify))]
 pub enum MqttVersion {
     /// MQTT 3.1.1
     V311,
@@ -88,9 +89,14 @@ pub fn describe_properties(props: &[(String, String)]) -> String {
 }
 
 /// Message the broker publishes on the client's behalf if it disconnects ungracefully.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify))]
 pub struct LastWill {
     pub topic: String,
+    /// Bytes (a `Uint8Array` in JavaScript).
+    #[serde(with = "serde_bytes")]
+    #[cfg_attr(feature = "ts", tsify(type = "Uint8Array"))]
     pub payload: Vec<u8>,
     pub qos: u8,
     pub retain: bool,

@@ -9,6 +9,7 @@
 //! included. See <https://mosquitto.org/man/mosquitto_pub-1.html>.
 
 use iot_core::mqtt::{LastWill, MqttVersion};
+use serde::{Deserialize, Serialize};
 
 /// Amazon Root CA 1, which AWS IoT Core's ATS endpoints chain to. The command expects it next
 /// to where it's run; the first line of the snippet downloads it.
@@ -16,7 +17,8 @@ pub const CA_FILE: &str = "AmazonRootCA1.pem";
 pub const CA_URL: &str = "https://www.amazontrust.com/repository/AmazonRootCA1.pem";
 
 /// Which shell the command is quoted for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify))]
 pub enum Shell {
     /// bash and zsh on macOS and Linux.
     #[default]
@@ -25,8 +27,11 @@ pub enum Shell {
     PowerShell,
 }
 
-/// The connection settings the command reproduces.
-#[derive(Debug, Clone)]
+/// The connection settings the command reproduces. When read (for example from JavaScript),
+/// missing fields take the [`Default`] values: port 8883, MQTT 5, clean session.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify))]
 pub struct Connection {
     pub endpoint: String,
     pub port: u16,
@@ -40,6 +45,23 @@ pub struct Connection {
     pub last_will: Option<LastWill>,
     /// MQTT 5 CONNECT User Properties.
     pub user_properties: Vec<(String, String)>,
+}
+
+impl Default for Connection {
+    fn default() -> Self {
+        Self {
+            endpoint: String::new(),
+            port: iot_core::mqtt::DEFAULT_PORT,
+            client_id: String::new(),
+            cert_path: String::new(),
+            key_path: String::new(),
+            version: MqttVersion::V5,
+            clean_session: true,
+            session_expiry_secs: None,
+            last_will: None,
+            user_properties: Vec::new(),
+        }
+    }
 }
 
 /// A command line and the shell it's for; rendered with one option per line.
