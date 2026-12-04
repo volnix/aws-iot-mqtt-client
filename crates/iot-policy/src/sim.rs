@@ -144,6 +144,7 @@ impl SimContext {
 
 /// One (action, resource) pair the broker authorizes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify))]
 pub struct Check {
     pub action: &'static str,
     pub resource: String,
@@ -206,6 +207,7 @@ pub fn checks_for(op: &MqttOperation, ctx: &SimContext) -> Result<Vec<Check>, St
 // ---------------------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify))]
 pub enum Effect {
     Allow,
     Deny,
@@ -500,6 +502,7 @@ fn matches(pattern: &[Token], subject: &str, fold: bool) -> bool {
 // ---------------------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify))]
 pub enum Outcome {
     /// The statement applies to this request.
     Applies,
@@ -510,6 +513,7 @@ pub enum Outcome {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify))]
 pub struct StatementTrace {
     pub statement: String,
     pub effect: Effect,
@@ -519,12 +523,14 @@ pub struct StatementTrace {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify))]
 pub enum Decision {
     Accept,
     Reject,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify))]
 pub struct CheckResult {
     pub check: Check,
     pub allowed: bool,
@@ -534,6 +540,7 @@ pub struct CheckResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify))]
 pub struct Simulation {
     pub decision: Decision,
     /// False when an unsupported element could change the decision.

@@ -29,6 +29,16 @@ crates/
   iot-kit           connection kits and CLI commands
   iot-aws           AWS IoT control-plane calls and certificate provisioning
   iot-mqtt          MQTT over mutual TLS (native only)
+  iot-policy-js     JavaScript bindings for iot-policy
+```
+
+A JavaScript consumer uses a binding crate's package:
+
+```js
+import init, { defaultInputs, simulate } from "./iot_policy_js.js";
+await init();
+const env = { partition: "aws", region: "us-east-1", account: "123456789012" };
+const result = simulate({ ...defaultInputs(), client_id: "sensor-7" }, env);
 ```
 
 Dependencies point one way: `iot-core` depends on nothing of ours, the other components
@@ -68,7 +78,11 @@ What a browser can and can't do decides how each component is split.
    (`SimInputs`: policy, operation, Thing, domain, source IP, CONNECT session settings), turns
    it into a connection context, and evaluates it, including the exclusive-attachment rule.
    The app's simulator tab is only UI over it. Inputs and results serialize to JSON.
-4. **JavaScript bindings.** A `wasm-bindgen` crate per component that exposes it to JavaScript
-   with TypeScript types, tested in a WebAssembly runtime.
+4. **JavaScript bindings (simulator done).** A `wasm-bindgen` crate per component exposes it
+   to JavaScript with TypeScript types generated from the Rust types (`tsify`, enabled by each
+   component's `ts` feature). `iot-policy-js` covers the simulator and policy templates. Values
+   cross as plain objects and convert inside each function (`tsify::Ts`), so bad input throws an
+   ordinary `Error` and leaks nothing. Tests run in Node twice: from Rust with
+   `wasm-bindgen-test`, and from JavaScript against the packed module (`scripts/wasm.sh pack`).
 5. **MQTT transports.** Separate the MQTT session logic from the transport, then add a
    WebSocket + SigV4 transport alongside the native mutual-TLS one.

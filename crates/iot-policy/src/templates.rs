@@ -4,8 +4,11 @@
 //! Authoring AWS IoT policies: the best-practice default documents, ARN scopes, and the name
 //! and document checks AWS applies.
 
+use serde::{Deserialize, Serialize};
+
 /// Who the certificate is for.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify))]
 pub enum Identity {
     /// The certificate is attached to this Thing, and the client ID must equal its name.
     Thing(String),
@@ -29,7 +32,8 @@ impl Identity {
 }
 
 /// Where policy ARNs point: partition, region, and account (`*` if unknown).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify))]
 pub struct ArnScope {
     pub partition: String,
     pub region: String,

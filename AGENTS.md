@@ -39,6 +39,11 @@ python3 scripts/generate_notice.py --check   # only fails if dependencies change
     `[dev-dependencies]`.
   - Native-only dependencies and features (tokio runtimes, `aws-config`, the SDK's
     `default-https-client`) go in `[target.'cfg(not(target_family = "wasm"))'.dependencies]`.
+  - JavaScript bindings live in `crates/<component>-js`. Derive `tsify::Tsify` on exported
+    types behind the component's `ts` feature, and take and return `tsify::Ts<T>` (never the
+    deprecated `into_wasm_abi`/`from_wasm_abi`, which leak memory on bad input). Add tests in
+    `tests/` (Rust, `wasm-bindgen-test`) and `js/*.test.mjs` (JavaScript), and add the crate to
+    `scripts/wasm.sh`.
   - A component never reads credentials itself in a browser: the consumer passes them in
     (`iot_aws::browser::sdk_config`). Keep that path generic; don't add code for a specific
     host page.

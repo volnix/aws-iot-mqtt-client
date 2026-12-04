@@ -151,10 +151,13 @@ See [docs/architecture.md](docs/architecture.md) for the design and the WebAssem
 | `crates/iot-shadow` | Device Shadow topics, payloads, response handling, and delta; the shadow form editor's typed fields | ✔ |
 | `crates/iot-kit` | Connection kits (C for coreMQTT v5 and v2, Python, MicroPython) and `mosquitto_pub`/`mosquitto_sub` commands | ✔ |
 | `crates/iot-aws` | Credential resolution, logged IoT/STS/data-plane calls, endpoint discovery, certificate provisioning into a `CredentialStore` (files or memory). Natively: AWS profiles and the default chain. `browser` (wasm32): a `fetch` HTTP client, clock, and timers, with credentials from the host. `test_support` (feature `test-support`): fake AWS endpoints | ✔ |
+| `crates/iot-policy-js` | JavaScript/TypeScript bindings for `iot-policy` (`wasm-bindgen`, TypeScript types from `tsify`). `scripts/wasm.sh pack` builds the package into `dist/js/` | wasm only |
 | `crates/iot-mqtt` | MQTT 3.1.1 and 5 connections over mutual TLS (rumqttc + rustls). `broker` (feature `test-support`): a TLS test broker | native only |
 
 `scripts/wasm.sh build` builds the ✔ crates for `wasm32-unknown-unknown`, and `scripts/wasm.sh test`
-runs their WebAssembly tests in Node, as CI does. The tests need `wasm-bindgen-test-runner` at the
+runs their WebAssembly tests in Node and the JavaScript tests of the packed bindings
+(`crates/*-js/js/*.test.mjs`), as CI does. `scripts/wasm.sh pack web` (or `bundler`, `nodejs`)
+builds the JavaScript packages into `dist/js/`. The tests need `wasm-bindgen-test-runner` at the
 `wasm-bindgen` version in `Cargo.lock`: `cargo install wasm-bindgen-cli --locked --version <version>`.
 
 ### The desktop app

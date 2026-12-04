@@ -23,6 +23,7 @@ const CONNECT_ATTRIBUTES: &str = "iot:ConnectAttributes";
 const LAST_WILL_TOPIC: &str = "iot:LastWillTopic";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify))]
 pub enum SimOp {
     #[default]
     Connect,
@@ -35,6 +36,7 @@ pub enum SimOp {
 /// from the AWS session.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify))]
 pub struct SimInputs {
     pub policy: String,
     pub operation: SimOp,
@@ -90,7 +92,9 @@ impl Default for SimInputs {
 }
 
 /// Values that come from the app rather than the simulator's inputs.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify))]
 pub struct SimEnv {
     pub partition: String,
     pub region: String,
