@@ -9,10 +9,12 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 /// The type picked for a field.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify))]
 pub enum Kind {
     Text,
     Number,
@@ -46,7 +48,8 @@ impl Kind {
 
 /// A field's value while it's being edited. Numbers and lists keep the typed text, so partial
 /// input such as `1.` isn't lost; they're checked by [`to_value`].
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify))]
 pub enum FieldValue {
     Text(String),
     Number(String),
@@ -100,7 +103,8 @@ impl FieldValue {
 }
 
 /// One named value in an object.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(tsify::Tsify))]
 pub struct Field {
     /// Stable across frames, for widget IDs.
     pub id: u64,
@@ -110,6 +114,7 @@ pub struct Field {
     /// removing it sends `null`, which deletes it from the shadow.
     pub existing: bool,
     /// The value before [`Field::remove`], for undo.
+    #[serde(default)]
     pub removed: Option<Box<FieldValue>>,
 }
 

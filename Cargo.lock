@@ -2697,6 +2697,24 @@ version = "1.5.0"
 dependencies = [
  "serde",
  "serde_json",
+ "tsify",
+ "wasm-bindgen",
+ "web-time",
+]
+
+[[package]]
+name = "iot-shadow-js"
+version = "1.5.0"
+dependencies = [
+ "iot-shadow",
+ "js-sys",
+ "serde",
+ "serde-wasm-bindgen",
+ "serde_bytes",
+ "serde_json",
+ "tsify",
+ "wasm-bindgen",
+ "wasm-bindgen-test",
  "web-time",
 ]
 

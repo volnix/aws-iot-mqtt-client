@@ -153,6 +153,7 @@ See [docs/architecture.md](docs/architecture.md) for the design and the WebAssem
 | `crates/iot-aws` | Credential resolution, logged IoT/STS/data-plane calls, endpoint discovery, certificate provisioning into a `CredentialStore` (files or memory). Natively: AWS profiles and the default chain. `browser` (wasm32): a `fetch` HTTP client, clock, and timers, with credentials from the host. `test_support` (feature `test-support`): fake AWS endpoints | ✔ |
 | `crates/iot-policy-js` | JavaScript/TypeScript bindings for `iot-policy` (`wasm-bindgen`, TypeScript types from `tsify`). `scripts/wasm.sh pack` builds the package into `dist/js/` | wasm only |
 | `crates/iot-kit-js` | JavaScript/TypeScript bindings for `iot-kit`: connection kits (file contents as `Uint8Array`) and mosquitto commands | wasm only |
+| `crates/iot-shadow-js` | JavaScript/TypeScript bindings for `iot-shadow`: topics, update payloads, delta, form fields, and a `ShadowTracker` for responses the caller receives | wasm only |
 | `crates/iot-mqtt` | MQTT 3.1.1 and 5 connections over mutual TLS (rumqttc + rustls). `broker` (feature `test-support`): a TLS test broker | native only |
 
 `scripts/wasm.sh build` builds the ✔ crates for `wasm32-unknown-unknown`, and `scripts/wasm.sh test`

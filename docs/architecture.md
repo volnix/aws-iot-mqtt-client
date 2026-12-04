@@ -31,6 +31,7 @@ crates/
   iot-mqtt          MQTT over mutual TLS (native only)
   iot-policy-js     JavaScript bindings for iot-policy
   iot-kit-js        JavaScript bindings for iot-kit
+  iot-shadow-js     JavaScript bindings for iot-shadow
 ```
 
 A JavaScript consumer uses a binding crate's package:
@@ -79,10 +80,11 @@ What a browser can and can't do decides how each component is split.
    (`SimInputs`: policy, operation, Thing, domain, source IP, CONNECT session settings), turns
    it into a connection context, and evaluates it, including the exclusive-attachment rule.
    The app's simulator tab is only UI over it. Inputs and results serialize to JSON.
-4. **JavaScript bindings (simulator and kits done).** A `wasm-bindgen` crate per component exposes it
+4. **JavaScript bindings (simulator, kits, and shadows done).** A `wasm-bindgen` crate per component exposes it
    to JavaScript with TypeScript types generated from the Rust types (`tsify`, enabled by each
    component's `ts` feature). `iot-policy-js` covers the simulator and policy templates, and
-   `iot-kit-js` connection kits and mosquitto commands. Values
+   `iot-kit-js` connection kits and mosquitto commands, and `iot-shadow-js` Device Shadows
+   over the caller's own MQTT connection. Values
    cross as plain objects and convert inside each function (`tsify::Ts`), so bad input throws an
    ordinary `Error` and leaks nothing. Tests run in Node twice: from Rust with
    `wasm-bindgen-test`, and from JavaScript against the packed module (`scripts/wasm.sh pack`).
