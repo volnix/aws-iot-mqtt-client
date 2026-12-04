@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-12-03
+
+A policy simulator that fills in the connection context from your account and creates the
+policy when it's ready.
+
+### Added
+
+- **Policy simulator: Create policy.** Name the policy in the editor and create it in your
+  account (`CreatePolicy`), after confirming in a dialog. It isn't attached to anything.
+- **Policy simulator: connection context from your account.**
+  - **Thing:** pick from your Things when there are 10 or fewer; otherwise type a name and
+    check it against the registry. Picking a Thing fills in its type and attributes; the
+    client ID stays as you set it.
+  - **Domain name** (`iot:DomainName`): pick one of the account's endpoints or type one.
+  - **Source IP** (`aws:SourceIp`): type it, or fill in this computer's public IP.
+  - **CONNECT session settings:** persistent session and Last Will set
+    `iot:ConnectAttributes` and `iot:LastWillTopic`.
+  - **Exclusive attachment:** the client ID isn't checked, because the client can use any
+    ID. The simulator uses the Thing name, or another ID the policy allows, and says which.
+    A policy that requires the client ID to be the Thing name still needs it to match.
+- The simulator evaluates `ForAnyValue:` and `ForAllValues:` condition operators, so
+  `iot:ConnectAttributes` policies from the AWS docs give a definite result.
+
+### Changed
+
+- The simulator's region and account come from the AWS profile in use instead of being
+  typed.
+- The simulator's Accept and Reject badge uses the normal text size.
+- The top bar no longer shows the development-only "Live theme" badge. A broken
+  `theme.json` still shows a "Theme error" badge.
+
 ## [1.4.0] - 2026-11-29
 
 Connection kits for C (FreeRTOS), Python, and MicroPython, drag-and-drop certificates, and a

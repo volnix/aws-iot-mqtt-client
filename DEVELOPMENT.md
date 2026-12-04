@@ -74,7 +74,6 @@ It builds a debug build, launches it, and then watches the source tree:
   radius, spacing value, and font size lives in [`assets/theme.json`](assets/theme.json).
   - Save the file and the running app restyles itself within half a second, without
     rebuilding or losing state.
-  - A **Live theme** badge in the top bar shows this is active.
   - If the JSON has a mistake, the app keeps the last valid theme and shows the error until you
     fix it.
 - **Code changes rebuild and relaunch.** Saving a file under `src/`, or changing `Cargo.toml`,
@@ -151,6 +150,7 @@ pitfalls.
 | `src/shadow.rs` | Device Shadow topics, payloads, response handling, and delta (no UI or network) |
 | `src/shadow_fields.rs` | The shadow form editor's typed fields: conversion to and from JSON, and validation |
 | `src/policy_sim.rs` | Offline policy evaluation for MQTT operations (no UI or AWS dependencies) |
+| `src/public_ip.rs` | The simulator's "Use my public IP" lookup (one HTTPS GET to checkip.amazonaws.com) |
 | `src/aws.rs` | Profile discovery, credential resolution, logged IoT/STS/data-plane calls (including listing named shadows), endpoint discovery |
 | `src/provision.rs` | Certificate creation workflow, default policy template, local credential storage |
 | `src/mqtt.rs` | MQTT 3.1.1 and 5 connections over mTLS (rumqttc + rustls), state machine, packet descriptions |

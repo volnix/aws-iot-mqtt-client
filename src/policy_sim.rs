@@ -90,6 +90,9 @@ pub struct SimContext {
     /// Additional variables and condition keys, e.g. `aws:SourceIp` or
     /// `iot:Certificate.Subject.CommonName`.
     pub extra: BTreeMap<String, String>,
+    /// Multi-valued condition keys, such as `iot:ConnectAttributes` or a certificate's
+    /// `.List` variables. Only `ForAnyValue:` / `ForAllValues:` operators test these.
+    pub lists: BTreeMap<String, Vec<String>>,
 }
 
 impl SimContext {
@@ -338,8 +341,16 @@ fn parse_statement(
                 conditions.push(ConditionClause {
                     operator: operator.clone(),
                     key: key.clone(),
-                    values: string_list(values)
-                        .map_err(|e| at(&format!("condition {operator} {key}: {e}")))?,
+                    // An empty list is valid with a set operator: AWS's
+                    // `"ForAllValues:StringEquals": {"iot:ConnectAttributes": []}` example
+                    // allows only connections that use no connect attributes.
+                    values: match values {
+                        Value::Array(items) if items.is_empty() && operator.starts_with("For") => {
+                            Vec::new()
+                        }
+                        _ => string_list(values)
+                            .map_err(|e| at(&format!("condition {operator} {key}: {e}")))?,
+                    },
                 });
             }
         }
@@ -539,10 +550,14 @@ pub fn simulate(
     ctx: &SimContext,
 ) -> Result<Simulation, String> {
     let values = ctx.values();
+    let keys = Keys {
+        values: &values,
+        lists: &ctx.lists,
+    };
     let mut unresolved = Vec::new();
     let checks: Vec<CheckResult> = checks_for(op, ctx)?
         .into_iter()
-        .map(|check| evaluate_check(policy, check, &values, &mut unresolved))
+        .map(|check| evaluate_check(policy, check, &keys, &mut unresolved))
         .collect();
     unresolved.sort();
     unresolved.dedup();
@@ -576,17 +591,119 @@ pub fn simulate(
     })
 }
 
+/// Request values for the condition keys and policy variables.
+struct Keys<'a> {
+    values: &'a BTreeMap<String, String>,
+    lists: &'a BTreeMap<String, Vec<String>>,
+}
+
+/// Simulates `op` for a certificate attached exclusively to the Thing, where the client may
+/// connect with any client ID. The Thing name is tried first, then client IDs the policy's
+/// `iot:Connect` statements suggest; the first one that may connect is used (it also fills
+/// `${iot:ClientId}` for other operations). A policy that pins the client ID to the Thing name
+/// therefore still requires it. Returns the simulation and the client ID it used.
+pub fn simulate_any_client_id(
+    policy: &Policy,
+    op: &MqttOperation,
+    ctx: &SimContext,
+) -> Result<(Simulation, String), String> {
+    let thing = ctx
+        .thing
+        .as_ref()
+        .map(|t| t.name.clone())
+        .unwrap_or_default();
+    let mut candidates = vec![thing.clone()];
+    let mut probe = ctx.clone();
+    probe.client_id = thing.clone();
+    let values = probe.values();
+    for st in policy
+        .statements
+        .iter()
+        .filter(|s| s.effect == Effect::Allow)
+    {
+        let ListMatch::Any(resources) = &st.resources else {
+            continue;
+        };
+        let covers_connect = match &st.actions {
+            ListMatch::Any(list) => list.iter().any(|p| action_matches(p, "iot:Connect")),
+            ListMatch::NoneOf(list) => !list.iter().any(|p| action_matches(p, "iot:Connect")),
+        };
+        if !covers_connect {
+            continue;
+        }
+        for pattern in resources {
+            if let Some(id) = witness(pattern, &values)
+                .and_then(|w| w.rsplit_once(":client/").map(|(_, id)| id.to_owned()))
+            {
+                candidates.push(id);
+            }
+        }
+        for clause in &st.conditions {
+            if clause.key == "iot:ClientId"
+                && (clause.operator.starts_with("StringEquals")
+                    || clause.operator.starts_with("StringLike"))
+            {
+                candidates.extend(clause.values.iter().filter_map(|v| witness(v, &values)));
+            }
+        }
+    }
+
+    let mut fallback = None;
+    for id in candidates.into_iter().filter(|c| !c.is_empty()) {
+        let mut attempt = ctx.clone();
+        attempt.client_id = id.clone();
+        let connect = simulate(policy, &MqttOperation::Connect, &attempt)?;
+        if connect.decision == Decision::Accept {
+            if connect.certain {
+                return Ok((simulate(policy, op, &attempt)?, id));
+            }
+            fallback.get_or_insert(attempt);
+        }
+    }
+    let attempt = fallback.unwrap_or(probe);
+    let id = attempt.client_id.clone();
+    Ok((simulate(policy, op, &attempt)?, id))
+}
+
+fn action_matches(pattern: &str, action: &str) -> bool {
+    let tokens: Vec<Token> = pattern
+        .chars()
+        .map(|c| match c {
+            '*' => Token::Star,
+            '?' => Token::One,
+            c => Token::Lit(c),
+        })
+        .collect();
+    matches(&tokens, action, true)
+}
+
+/// One string a pattern matches: `*` matches nothing and `?` an `x`. `None` if a variable
+/// has no value.
+fn witness(pattern: &str, values: &BTreeMap<String, String>) -> Option<String> {
+    let tokens = compile(pattern, values, true).ok()?;
+    Some(
+        tokens
+            .into_iter()
+            .filter_map(|t| match t {
+                Token::Lit(c) => Some(c),
+                Token::One => Some('x'),
+                Token::Star => None,
+            })
+            .collect(),
+    )
+}
+
 fn evaluate_check(
     policy: &Policy,
     check: Check,
-    values: &BTreeMap<String, String>,
+    keys: &Keys<'_>,
     unresolved: &mut Vec<String>,
 ) -> CheckResult {
     let trace: Vec<StatementTrace> = policy
         .statements
         .iter()
         .map(|st| {
-            let (outcome, reason) = evaluate_statement(st, &check, values, unresolved);
+            let (outcome, reason) = evaluate_statement(st, &check, keys, unresolved);
             StatementTrace {
                 statement: st.label(),
                 effect: st.effect,
@@ -651,23 +768,12 @@ fn evaluate_check(
 fn evaluate_statement(
     st: &Statement,
     check: &Check,
-    values: &BTreeMap<String, String>,
+    keys: &Keys<'_>,
     unresolved: &mut Vec<String>,
 ) -> (Outcome, String) {
+    let values = keys.values;
     // Action: case-insensitive, wildcards allowed, no variables.
-    let action_hit = |patterns: &[String]| {
-        patterns.iter().any(|p| {
-            let tokens: Vec<Token> = p
-                .chars()
-                .map(|c| match c {
-                    '*' => Token::Star,
-                    '?' => Token::One,
-                    c => Token::Lit(c),
-                })
-                .collect();
-            matches(&tokens, check.action, true)
-        })
-    };
+    let action_hit = |patterns: &[String]| patterns.iter().any(|p| action_matches(p, check.action));
     let action_ok = match &st.actions {
         ListMatch::Any(list) => action_hit(list),
         ListMatch::NoneOf(list) => !action_hit(list),
@@ -711,7 +817,7 @@ fn evaluate_statement(
     // Conditions: every clause must hold.
     let mut unknown = None;
     for clause in &st.conditions {
-        match evaluate_condition(clause, values) {
+        match evaluate_condition(clause, keys) {
             Ok(true) => {}
             Ok(false) => {
                 return (
@@ -749,25 +855,64 @@ enum ConditionError {
     Unsupported(String),
 }
 
-fn evaluate_condition(
-    clause: &ConditionClause,
-    values: &BTreeMap<String, String>,
-) -> Result<bool, ConditionError> {
-    let mut op = clause.operator.as_str();
-    if op.starts_with("ForAnyValue:") || op.starts_with("ForAllValues:") {
+fn evaluate_condition(clause: &ConditionClause, keys: &Keys<'_>) -> Result<bool, ConditionError> {
+    let values = keys.values;
+    let op = clause.operator.as_str();
+    let list = keys.lists.get(&clause.key);
+
+    // Set operators (IAM "multivalued context keys"): ForAllValues holds when every request
+    // value matches, and also when the key has no values; ForAnyValue needs at least one match.
+    if let Some((set, base)) = op.split_once(':') {
+        if set != "ForAnyValue" && set != "ForAllValues" {
+            return Err(ConditionError::Unsupported(format!(
+                "Condition operator {op} isn't supported by the simulator."
+            )));
+        }
+        if base == "Null" || base.starts_with("For") {
+            return Err(ConditionError::Unsupported(format!(
+                "Condition operator {op} isn't supported by the simulator."
+            )));
+        }
+        let request: Vec<&String> = match list {
+            Some(list) => list.iter().collect(),
+            None => values.get(&clause.key).into_iter().collect(),
+        };
+        let mut results = Vec::with_capacity(request.len());
+        for value in request {
+            results.push(evaluate_single(clause, base, Some(value), values)?);
+        }
+        return Ok(if set == "ForAllValues" {
+            results.iter().all(|r| *r)
+        } else {
+            results.iter().any(|r| *r)
+        });
+    }
+
+    if op == "Null" {
+        let present = list.is_some() || values.contains_key(&clause.key);
+        let want_absent = clause.values.iter().any(|v| v.eq_ignore_ascii_case("true"));
+        return Ok(present != want_absent);
+    }
+    if list.is_some() {
         return Err(ConditionError::Unsupported(format!(
-            "Set operator {op} isn't supported by the simulator."
+            "{} has several values; the simulator only evaluates it with ForAnyValue: or ForAllValues:.",
+            clause.key
         )));
     }
+    evaluate_single(clause, op, values.get(&clause.key), values)
+}
+
+/// A single-valued operator against one request value (`None` if the key is missing).
+fn evaluate_single(
+    clause: &ConditionClause,
+    op: &str,
+    actual: Option<&String>,
+    values: &BTreeMap<String, String>,
+) -> Result<bool, ConditionError> {
+    let mut op = op;
     let if_exists = op.ends_with("IfExists") && op != "IfExists";
     if if_exists {
         op = &op[..op.len() - "IfExists".len()];
-    }
-    let actual = values.get(&clause.key);
-
-    if op == "Null" {
-        let want_absent = clause.values.iter().any(|v| v.eq_ignore_ascii_case("true"));
-        return Ok(actual.is_none() == want_absent);
     }
 
     let negated = matches!(
@@ -908,6 +1053,7 @@ mod tests {
             client_id: client.into(),
             thing: None,
             extra: BTreeMap::new(),
+            lists: BTreeMap::new(),
         }
     }
 
@@ -1221,6 +1367,193 @@ mod tests {
                 "{cond}"
             );
         }
+    }
+
+    /// AWS docs "MQTT persistent sessions policy examples" (connect-policy.html): the
+    /// multi-valued `iot:ConnectAttributes` key with `ForAllValues:` / `ForAnyValue:`.
+    #[test]
+    fn connect_attributes_follow_aws_doc_examples() {
+        let allow = |cond: &str| {
+            format!(
+                r#"{{"Effect":"Allow","Action":"iot:Connect","Resource":"{ARN}:client/c1","Condition":{cond}}}"#
+            )
+        };
+        let deny_any_persistent = r#"{"Effect":"Deny","Action":"iot:Connect","Resource":"*","Condition":{"ForAnyValue:StringEquals":{"iot:ConnectAttributes":["PersistentConnect"]}}}"#;
+        let with = |attrs: &[&str]| {
+            let mut c = ctx("c1");
+            c.lists.insert(
+                "iot:ConnectAttributes".into(),
+                attrs.iter().map(|a| a.to_string()).collect(),
+            );
+            c
+        };
+        let clean = with(&[]);
+        let persistent = with(&["PersistentConnect"]);
+        let will = with(&["LastWill"]);
+        let both = with(&["PersistentConnect", "LastWill"]);
+        let cases: [(String, &SimContext, Decision); 12] = [
+            // "Allows connect with PersistentConnect" (and clean connect, an empty set).
+            (
+                allow(
+                    r#"{"ForAllValues:StringEquals":{"iot:ConnectAttributes":["PersistentConnect"]}}"#,
+                ),
+                &persistent,
+                Decision::Accept,
+            ),
+            (
+                allow(
+                    r#"{"ForAllValues:StringEquals":{"iot:ConnectAttributes":["PersistentConnect"]}}"#,
+                ),
+                &both,
+                Decision::Reject,
+            ),
+            (
+                allow(
+                    r#"{"ForAllValues:StringEquals":{"iot:ConnectAttributes":["PersistentConnect"]}}"#,
+                ),
+                &clean,
+                Decision::Accept,
+            ),
+            // "Disallows PersistentConnect, other features are allowed."
+            (
+                allow(
+                    r#"{"ForAllValues:StringNotEquals":{"iot:ConnectAttributes":["PersistentConnect"]}}"#,
+                ),
+                &will,
+                Decision::Accept,
+            ),
+            (
+                allow(
+                    r#"{"ForAllValues:StringNotEquals":{"iot:ConnectAttributes":["PersistentConnect"]}}"#,
+                ),
+                &both,
+                Decision::Reject,
+            ),
+            // Allow, plus "Deny ForAnyValue PersistentConnect".
+            (
+                format!("{},{deny_any_persistent}", allow("{}")),
+                &persistent,
+                Decision::Reject,
+            ),
+            (
+                format!("{},{deny_any_persistent}", allow("{}")),
+                &will,
+                Decision::Accept,
+            ),
+            // "Only allows connect using default features."
+            (
+                allow(r#"{"ForAllValues:StringEquals":{"iot:ConnectAttributes":[]}}"#),
+                &clean,
+                Decision::Accept,
+            ),
+            (
+                allow(r#"{"ForAllValues:StringEquals":{"iot:ConnectAttributes":[]}}"#),
+                &will,
+                Decision::Reject,
+            ),
+            // "Only with PersistentConnect, any new feature is allowed as long as..."
+            (
+                allow(
+                    r#"{"ForAnyValue:StringEquals":{"iot:ConnectAttributes":["PersistentConnect"]}}"#,
+                ),
+                &both,
+                Decision::Accept,
+            ),
+            (
+                allow(
+                    r#"{"ForAnyValue:StringEquals":{"iot:ConnectAttributes":["PersistentConnect"]}}"#,
+                ),
+                &clean,
+                Decision::Reject,
+            ),
+            (
+                allow(
+                    r#"{"ForAnyValue:StringEquals":{"iot:ConnectAttributes":["PersistentConnect"]}}"#,
+                ),
+                &will,
+                Decision::Reject,
+            ),
+        ];
+        for (statements, c, want) in &cases {
+            let p = policy(statements);
+            let sim = simulate(&p, &MqttOperation::Connect, c).unwrap();
+            assert_eq!(sim.decision, *want, "{statements} with {:?}", c.lists);
+            assert!(sim.certain, "{statements}");
+        }
+
+        // A single-valued operator on the multi-valued key isn't evaluated.
+        let p = policy(&allow(
+            r#"{"StringEquals":{"iot:ConnectAttributes":"LastWill"}}"#,
+        ));
+        let sim = simulate(&p, &MqttOperation::Connect, &will).unwrap();
+        assert!(!sim.certain);
+    }
+
+    /// Exclusive attachment: the client ID can be anything the policy allows, unless the
+    /// policy ties it to the Thing name.
+    #[test]
+    fn exclusive_attachment_lets_the_client_pick_its_id() {
+        let mut c = ctx("ignored");
+        let mut t = thing("sensor-1", true);
+        t.exclusive = true;
+        c.thing = Some(t);
+        let run = |statements: &str, op: MqttOperation| {
+            simulate_any_client_id(&policy(statements), &op, &c).unwrap()
+        };
+
+        // Pinned to the Thing name: the client must use it.
+        let thing_name = format!(
+            r#"{{"Effect":"Allow","Action":"iot:Connect","Resource":"{ARN}:client/${{iot:Connection.Thing.ThingName}}"}}"#
+        );
+        let (sim, id) = run(&thing_name, MqttOperation::Connect);
+        assert_eq!((sim.decision, id.as_str()), (Decision::Accept, "sensor-1"));
+
+        // A fixed or wildcard client ID that isn't the Thing name is fine too.
+        let fixed = format!(
+            r#"{{"Effect":"Allow","Action":"iot:Connect","Resource":"{ARN}:client/gateway-?"}}"#
+        );
+        let (sim, id) = run(&fixed, MqttOperation::Connect);
+        assert_eq!((sim.decision, id.as_str()), (Decision::Accept, "gateway-x"));
+        let cond = format!(
+            r#"{{"Effect":"Allow","Action":"iot:*","Resource":"{ARN}:client/*","Condition":{{"StringLike":{{"iot:ClientId":"prod-*"}}}}}}"#
+        );
+        let (sim, id) = run(&cond, MqttOperation::Connect);
+        assert_eq!((sim.decision, id.as_str()), (Decision::Accept, "prod-"));
+
+        // An ID that's denied isn't chosen; with no allowed ID, CONNECT is rejected.
+        let denied = format!(
+            r#"{fixed},{{"Effect":"Deny","Action":"iot:Connect","Resource":"{ARN}:client/gateway-*"}}"#
+        );
+        assert_eq!(
+            run(&denied, MqttOperation::Connect).0.decision,
+            Decision::Reject
+        );
+
+        // The chosen ID fills ${{iot:ClientId}} for other operations.
+        let publish = format!(
+            r#"{fixed},{{"Effect":"Allow","Action":"iot:Publish","Resource":"{ARN}:topic/${{iot:ClientId}}/data"}}"#
+        );
+        let op = MqttOperation::Publish {
+            topic: "gateway-x/data".into(),
+            retain: false,
+        };
+        assert_eq!(run(&publish, op).0.decision, Decision::Accept);
+    }
+
+    /// AWS docs: `iot:LastWillTopic` with `ArnEquals` (connect-policy.html).
+    #[test]
+    fn last_will_topic_is_an_arn() {
+        let p = policy(&format!(
+            r#"{{"Effect":"Allow","Action":"iot:Connect","Resource":"{ARN}:client/c1",
+                "Condition":{{"ArnEquals":{{"iot:LastWillTopic":"{ARN}:topic/my/lastwill/topicName"}}}}}}"#
+        ));
+        let mut c = ctx("c1");
+        assert_eq!(decide(&p, MqttOperation::Connect, &c), Decision::Reject);
+        c.extra.insert(
+            "iot:LastWillTopic".into(),
+            format!("{ARN}:topic/my/lastwill/topicName"),
+        );
+        assert_eq!(decide(&p, MqttOperation::Connect, &c), Decision::Accept);
     }
 
     #[test]

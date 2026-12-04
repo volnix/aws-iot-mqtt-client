@@ -6,7 +6,7 @@
 //! Every call here is read-only (Describe*/List*). The only write operations live in
 //! `provision.rs` and run only when the user confirms the "Create certificate" dialog.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -131,6 +131,8 @@ pub struct ThingSummary {
     pub name: String,
     pub thing_type: Option<String>,
     pub arn: Option<String>,
+    /// Registry attributes (thing policy variables `iot:Connection.Thing.Attributes[..]`).
+    pub attributes: BTreeMap<String, String>,
 }
 
 /// The first page of `ListThings`.
@@ -370,6 +372,11 @@ pub struct EndpointDiscovery {
 }
 
 pub const DEFAULT_ENDPOINT_LABEL: &str = "Default";
+
+fn to_sorted(map: Option<&std::collections::HashMap<String, String>>) -> BTreeMap<String, String> {
+    map.map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+        .unwrap_or_default()
+}
 
 impl Session {
     pub fn account(&self) -> Option<&str> {
@@ -618,6 +625,7 @@ impl Session {
                     name: t.thing_name()?.to_owned(),
                     thing_type: t.thing_type_name().map(str::to_owned),
                     arn: t.thing_arn().map(str::to_owned),
+                    attributes: to_sorted(t.attributes()),
                 })
             })
             .collect();
@@ -653,6 +661,7 @@ impl Session {
             name: out.thing_name().unwrap_or(thing_name).to_owned(),
             thing_type: out.thing_type_name().map(str::to_owned),
             arn: out.thing_arn().map(str::to_owned),
+            attributes: to_sorted(out.attributes()),
         })
     }
 

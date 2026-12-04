@@ -150,6 +150,8 @@ iot:ListPolicies, iot:GetPolicy, iot:CreateKeysAndCertificate, iot:AttachPolicy,
 iot:AttachThingPrincipal, iot:CreatePolicy (only when creating a new policy)
 ```
 
+The simulator's **Create policy** button needs only `iot:CreatePolicy`.
+
 Loading from AWS is optional: you can also type an endpoint and client ID by hand.
 
 </details>
@@ -228,16 +230,33 @@ Evaluation follows AWS IoT's rules:
 - **Policy variables:** `${iot:ClientId}`, the Thing variables, and any you add are filled in.
   - Thing variables only have a value when the certificate is attached to the Thing and the
     client ID equals its name, unless the attachment is exclusive.
+  - Certificate variables (`iot:Certificate.*`) have no value: the policy is attached to a
+    certificate after it's created, so the simulator doesn't use one.
   - A statement that needs a variable with no value doesn't match. The result lists which
     variables were missing.
 - **Supported elements:** `NotAction` and `NotResource`, and the `String`, `Arn`, `Bool`,
-  `Null`, and `IpAddress` condition operators, including `…IfExists`.
+  `Null`, and `IpAddress` condition operators, including `…IfExists`. `ForAnyValue:` and
+  `ForAllValues:` work with the multi-valued key `iot:ConnectAttributes`.
 - **Everything else:** other condition operators aren't evaluated. If one could change the
   outcome, the result says **Not certain** rather than guessing.
 
-Fill in the **Connection context** (client ID, Thing, attributes, variables like
-`aws:SourceIp`, region, and account) to match the device you're checking, or copy it from the
-Client tab.
+Fill in the **Connection context** to match the device you're checking, or copy it from the
+Client tab:
+
+- **Thing:** chosen from your account. Its type and attributes come from the registry;
+  choosing one doesn't change the client ID.
+- **Domain name** (`iot:DomainName`): one of your endpoints, or typed.
+- **Source IP** (`aws:SourceIp`): typed, or **Use my public IP**, which asks
+  `checkip.amazonaws.com` for the address this computer connects from.
+- **Session** (CONNECT only): a persistent session and a Last Will set `iot:ConnectAttributes`
+  and `iot:LastWillTopic`.
+- **Exclusive attachment:** the client ID can be anything, so it isn't checked. The simulator
+  uses the Thing name, or another client ID the policy allows, and the result says which. If
+  the policy requires the client ID to be the Thing name, it still has to match.
+- **Region and account:** from the AWS profile in use.
+- **Other condition keys:** `key=value` lines for anything else, such as `aws:CurrentTime`.
+
+When the policy does what you want, **Create policy** creates it in your account.
 
 </details>
 
