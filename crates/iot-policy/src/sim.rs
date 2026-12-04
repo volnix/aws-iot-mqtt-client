@@ -26,6 +26,7 @@
 use std::collections::BTreeMap;
 use std::net::IpAddr;
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use iot_core::validators::{validate_publish_topic, validate_topic_filter};
@@ -39,7 +40,7 @@ pub const POLICY_VERSION: &str = "2012-10-17";
 // ---------------------------------------------------------------------------------------------
 
 /// An MQTT operation to check.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MqttOperation {
     Connect,
     Publish {
@@ -67,7 +68,7 @@ impl MqttOperation {
 }
 
 /// A Thing in the simulated connection.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct ThingContext {
     pub name: String,
     /// The connecting certificate is attached to this Thing.
@@ -80,7 +81,7 @@ pub struct ThingContext {
 }
 
 /// Everything about the connection that a policy can refer to.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SimContext {
     pub partition: String,
     pub region: String,
@@ -142,7 +143,7 @@ impl SimContext {
 }
 
 /// One (action, resource) pair the broker authorizes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Check {
     pub action: &'static str,
     pub resource: String,
@@ -204,7 +205,7 @@ pub fn checks_for(op: &MqttOperation, ctx: &SimContext) -> Result<Vec<Check>, St
 // Policy model and parsing
 // ---------------------------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Effect {
     Allow,
     Deny,
@@ -498,7 +499,7 @@ fn matches(pattern: &[Token], subject: &str, fold: bool) -> bool {
 // Evaluation
 // ---------------------------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Outcome {
     /// The statement applies to this request.
     Applies,
@@ -508,7 +509,7 @@ pub enum Outcome {
     Unknown,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StatementTrace {
     pub statement: String,
     pub effect: Effect,
@@ -517,13 +518,13 @@ pub struct StatementTrace {
     pub reason: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Decision {
     Accept,
     Reject,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CheckResult {
     pub check: Check,
     pub allowed: bool,
@@ -532,7 +533,7 @@ pub struct CheckResult {
     pub trace: Vec<StatementTrace>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Simulation {
     pub decision: Decision,
     /// False when an unsupported element could change the decision.

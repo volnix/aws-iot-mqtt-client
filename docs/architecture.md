@@ -64,8 +64,10 @@ What a browser can and can't do decides how each component is split.
    consumer passes in. Provisioning keeps new keys in a `CredentialStore`: files natively
    (`FolderStore`) or returned to the caller (`MemoryStore`). A WebAssembly test runs the
    browser path in Node against a fake `fetch`.
-3. **Simulator inputs as a component.** Move the simulator's connection-context logic out of
-   the app's UI into `iot-policy`, so every consumer evaluates the same way.
+3. **Simulator inputs as a component (done).** `iot_policy::inputs` holds what a user edits
+   (`SimInputs`: policy, operation, Thing, domain, source IP, CONNECT session settings), turns
+   it into a connection context, and evaluates it, including the exclusive-attachment rule.
+   The app's simulator tab is only UI over it. Inputs and results serialize to JSON.
 4. **JavaScript bindings.** A `wasm-bindgen` crate per component that exposes it to JavaScript
    with TypeScript types, tested in a WebAssembly runtime.
 5. **MQTT transports.** Separate the MQTT session logic from the transport, then add a

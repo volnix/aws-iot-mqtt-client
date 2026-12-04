@@ -41,7 +41,7 @@ mod shadows;
 mod simulator;
 use cli_dialog::CliDialog;
 use shadows::ShadowState;
-use simulator::{SimSettings, SimState};
+use simulator::{SimInputs, SimState};
 
 const MAX_MESSAGES: usize = 500;
 /// Payload bytes shown per message before truncating.
@@ -135,7 +135,7 @@ struct Settings {
     /// Whether the logs drawer is open.
     logs_open: bool,
     view: View,
-    sim: SimSettings,
+    sim: SimInputs,
 }
 
 impl Default for Settings {
@@ -176,7 +176,7 @@ impl Default for Settings {
             window_opacity: theme::DEFAULT_WINDOW_OPACITY,
             logs_open: false,
             view: View::Client,
-            sim: SimSettings::default(),
+            sim: SimInputs::default(),
         }
     }
 }

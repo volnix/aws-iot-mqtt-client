@@ -5,5 +5,6 @@
 //! accepts an operation and explains why, and best-practice policy templates ([`templates`]).
 //! No I/O, so it builds for native targets and for `wasm32-unknown-unknown`.
 
+pub mod inputs;
 pub mod sim;
 pub mod templates;

@@ -147,7 +147,7 @@ See [docs/architecture.md](docs/architecture.md) for the design and the WebAssem
 | --- | --- | --- |
 | `crates/iot-core` | Categorized errors, input validation, the MQTT model (versions, state, Last Will, events), packet log and payload formatting, trace export, Amazon root CAs, platform directories | ✔ |
 | `crates/iot-certs` | PEM certificate and key parsing, certificate ID (SHA-256 of the DER) | ✔ |
-| `crates/iot-policy` | `sim`: offline policy evaluation for MQTT operations. `templates`: best-practice policies, ARN scopes, policy name and document checks | ✔ |
+| `crates/iot-policy` | `sim`: offline policy evaluation for MQTT operations. `inputs`: the simulator's editable inputs, their connection context, and evaluation. `templates`: best-practice policies, ARN scopes, policy name and document checks | ✔ |
 | `crates/iot-shadow` | Device Shadow topics, payloads, response handling, and delta; the shadow form editor's typed fields | ✔ |
 | `crates/iot-kit` | Connection kits (C for coreMQTT v5 and v2, Python, MicroPython) and `mosquitto_pub`/`mosquitto_sub` commands | ✔ |
 | `crates/iot-aws` | Credential resolution, logged IoT/STS/data-plane calls, endpoint discovery, certificate provisioning into a `CredentialStore` (files or memory). Natively: AWS profiles and the default chain. `browser` (wasm32): a `fetch` HTTP client, clock, and timers, with credentials from the host. `test_support` (feature `test-support`): fake AWS endpoints | ✔ |
