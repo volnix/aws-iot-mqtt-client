@@ -58,6 +58,8 @@ def runtime_packages():
     root = next(p for p in meta["packages"] if p["id"] == meta["resolve"]["root"])
     tree = subprocess.check_output(
         [
+            # "all" rather than each release target: with an explicit target, cargo tree
+            # leaves out build dependencies and proc macros, which ship too.
             "cargo", "tree", "--locked", "-p", root["name"], "--target", "all",
             "-e", "normal,build", "--prefix", "none", "--format", "{p}",
         ],

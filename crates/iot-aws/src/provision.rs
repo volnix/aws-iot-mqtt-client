@@ -53,16 +53,16 @@ pub struct SavedCredentials {
     pub key_path: PathBuf,
 }
 
-/// Steps completed (in order), the saved files if the certificate was created, and an error if
-/// a step failed.
+/// Steps completed (in order), what the [`CredentialStore`] saved if the certificate was
+/// created, and an error if a step failed.
 #[derive(Debug, Clone)]
-pub struct ProvisionOutcome {
+pub struct ProvisionOutcome<S = SavedCredentials> {
     pub completed: Vec<String>,
-    pub saved: Option<SavedCredentials>,
+    pub saved: Option<S>,
     pub error: Option<AppError>,
 }
 
-impl ProvisionOutcome {
+impl<S> ProvisionOutcome<S> {
     pub fn is_success(&self) -> bool {
         self.error.is_none() && self.saved.is_some()
     }
@@ -75,6 +75,101 @@ pub fn default_storage_root() -> PathBuf {
         .unwrap_or_else(std::env::temp_dir)
         .join("aws-iot-mqtt-client")
         .join("certificates")
+}
+
+/// A certificate and key pair AWS just created. AWS returns the private key only once, so a
+/// [`CredentialStore`] must keep it before provisioning continues.
+#[derive(Clone, Copy)]
+pub struct NewCredentials<'a> {
+    pub identity: &'a Identity,
+    pub certificate_id: &'a str,
+    pub certificate_arn: &'a str,
+    pub certificate_pem: &'a str,
+    pub private_key_pem: &'a str,
+    pub public_key_pem: Option<&'a str>,
+}
+
+/// Where [`Session::provision_certificate_with`] keeps a new certificate and its private key.
+pub trait CredentialStore: Send + Sync {
+    /// What saving returns, such as file paths.
+    type Saved: Send;
+
+    fn save(&self, credentials: &NewCredentials<'_>) -> Result<Self::Saved, AppError>;
+
+    /// The completed step, for example "Saved certificate and private key to <folder>".
+    fn describe(&self, saved: &Self::Saved) -> String;
+}
+
+/// Saves credentials as files under a root folder (see [`save_credentials`]).
+#[derive(Debug, Clone)]
+pub struct FolderStore {
+    pub root: PathBuf,
+}
+
+impl CredentialStore for FolderStore {
+    type Saved = SavedCredentials;
+
+    fn save(&self, c: &NewCredentials<'_>) -> Result<SavedCredentials, AppError> {
+        save_credentials(
+            &self.root,
+            c.identity,
+            c.certificate_id,
+            c.certificate_arn,
+            c.certificate_pem,
+            c.private_key_pem,
+            c.public_key_pem,
+        )
+    }
+
+    fn describe(&self, saved: &SavedCredentials) -> String {
+        format!(
+            "Saved certificate and private key to {}",
+            saved.directory.display()
+        )
+    }
+}
+
+/// A new certificate and its keys, returned to the caller instead of written anywhere.
+#[derive(Clone, PartialEq, Eq)]
+pub struct KeyMaterial {
+    pub certificate_id: String,
+    pub certificate_arn: String,
+    pub certificate_pem: String,
+    pub private_key_pem: String,
+    pub public_key_pem: Option<String>,
+}
+
+impl std::fmt::Debug for KeyMaterial {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KeyMaterial")
+            .field("certificate_id", &self.certificate_id)
+            .field("certificate_arn", &self.certificate_arn)
+            .field("private_key_pem", &"<redacted>")
+            .finish_non_exhaustive()
+    }
+}
+
+/// Keeps credentials in memory and hands them back in [`ProvisionOutcome::saved`], for
+/// callers that store them themselves (for example where there's no file system).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MemoryStore;
+
+impl CredentialStore for MemoryStore {
+    type Saved = KeyMaterial;
+
+    fn save(&self, c: &NewCredentials<'_>) -> Result<KeyMaterial, AppError> {
+        Ok(KeyMaterial {
+            certificate_id: c.certificate_id.to_owned(),
+            certificate_arn: c.certificate_arn.to_owned(),
+            certificate_pem: c.certificate_pem.to_owned(),
+            private_key_pem: c.private_key_pem.to_owned(),
+            public_key_pem: c.public_key_pem.map(str::to_owned),
+        })
+    }
+
+    fn describe(&self, _saved: &KeyMaterial) -> String {
+        "Kept the certificate and private key in memory (not saved anywhere)".to_owned()
+    }
 }
 
 /// Folder name under the storage root.
@@ -255,27 +350,49 @@ impl Session {
     ///    returns the private key only once.
     /// 3. `AttachPolicy` (policy → certificate)
     /// 4. `AttachThingPrincipal` (certificate → Thing), for a Thing identity only
+    ///
+    /// The certificate and key are saved as files under `req.storage_root`
+    /// ([`FolderStore`]); use [`Session::provision_certificate_with`] to keep them elsewhere.
     pub async fn provision_certificate(&self, req: &ProvisionRequest) -> ProvisionOutcome {
+        let store = FolderStore {
+            root: req.storage_root.clone(),
+        };
+        self.provision_certificate_with(&req.identity, &req.policy, &store)
+            .await
+    }
+
+    /// [`Session::provision_certificate`], keeping the new certificate and key in `store`.
+    pub async fn provision_certificate_with<S: CredentialStore>(
+        &self,
+        identity: &Identity,
+        policy: &PolicyChoice,
+        store: &S,
+    ) -> ProvisionOutcome<S::Saved> {
         let mut outcome = ProvisionOutcome {
             completed: Vec::new(),
             saved: None,
             error: None,
         };
-        if let Err(e) = self.provision_steps(req, &mut outcome).await {
+        if let Err(e) = self
+            .provision_steps(identity, policy, store, &mut outcome)
+            .await
+        {
             outcome.error = Some(describe_partial_failure(e, &outcome));
         }
         outcome
     }
 
-    async fn provision_steps(
+    async fn provision_steps<S: CredentialStore>(
         &self,
-        req: &ProvisionRequest,
-        out: &mut ProvisionOutcome,
+        identity: &Identity,
+        policy: &PolicyChoice,
+        store: &S,
+        out: &mut ProvisionOutcome<S::Saved>,
     ) -> Result<(), AppError> {
-        let policy_name = req.policy.name().to_owned();
+        let policy_name = policy.name().to_owned();
         validate_policy_name(&policy_name).map_err(AppError::configuration)?;
 
-        if let PolicyChoice::New { name, document } = &req.policy {
+        if let PolicyChoice::New { name, document } = policy {
             self.create_policy(name, document).await?;
             out.completed.push(format!("Created policy {name}"));
         }
@@ -318,19 +435,15 @@ impl Session {
         out.completed
             .push(format!("Created ACTIVE certificate {cert_id}"));
 
-        let saved = save_credentials(
-            &req.storage_root,
-            &req.identity,
-            cert_id,
-            cert_arn,
-            cert_pem,
-            private_key,
-            key_pair.public_key(),
-        )?;
-        out.completed.push(format!(
-            "Saved certificate and private key to {}",
-            saved.directory.display()
-        ));
+        let saved = store.save(&NewCredentials {
+            identity,
+            certificate_id: cert_id,
+            certificate_arn: cert_arn,
+            certificate_pem: cert_pem,
+            private_key_pem: private_key,
+            public_key_pem: key_pair.public_key(),
+        })?;
+        out.completed.push(store.describe(&saved));
         out.saved = Some(saved);
 
         self.call(
@@ -347,7 +460,7 @@ impl Session {
         out.completed
             .push(format!("Attached policy {policy_name} to the certificate"));
 
-        if let Identity::Thing(thing) = &req.identity {
+        if let Identity::Thing(thing) = identity {
             self.call(
                 "AttachThingPrincipal",
                 format!("thingName={thing} principal={cert_arn}"),
@@ -366,7 +479,7 @@ impl Session {
     }
 }
 
-fn describe_partial_failure(err: AppError, outcome: &ProvisionOutcome) -> AppError {
+fn describe_partial_failure<S>(err: AppError, outcome: &ProvisionOutcome<S>) -> AppError {
     if outcome.completed.is_empty() {
         return err;
     }
@@ -389,7 +502,7 @@ fn describe_partial_failure(err: AppError, outcome: &ProvisionOutcome) -> AppErr
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
     use super::*;
 
@@ -449,7 +562,7 @@ mod tests {
 
     #[test]
     fn partial_failure_lists_completed_steps() {
-        let outcome = ProvisionOutcome {
+        let outcome: ProvisionOutcome = ProvisionOutcome {
             completed: vec!["Created policy p".into()],
             saved: None,
             error: None,
@@ -461,7 +574,7 @@ mod tests {
 }
 
 /// The AWS side of provisioning, against an in-process fake (no network).
-#[cfg(test)]
+#[cfg(all(test, not(target_family = "wasm")))]
 mod session_tests {
     use super::*;
     use crate::test_support::FakeAws;
@@ -620,6 +733,69 @@ mod session_tests {
             "{paths:?}"
         );
         assert!(!paths.iter().any(|p| p.starts_with("/things")), "{paths:?}");
+    }
+
+    #[tokio::test]
+    async fn a_memory_store_returns_the_keys_instead_of_writing_files() {
+        let fake = FakeAws::new()
+            .json("POST", "/keys-and-certificate", created_cert())
+            .json("PUT", "/target-policies/shared", json!({}))
+            .json("PUT", "/things/t/principals", json!({}));
+        let (session, log) = fake.session().await;
+        let outcome = session
+            .provision_certificate_with(
+                &Identity::Thing("t".into()),
+                &PolicyChoice::Existing("shared".into()),
+                &MemoryStore,
+            )
+            .await;
+        assert!(outcome.is_success(), "{:?}", outcome.error);
+        assert!(
+            outcome.completed[1].contains("in memory"),
+            "{:?}",
+            outcome.completed
+        );
+        let keys = outcome.saved.unwrap();
+        assert_eq!(keys.certificate_id, "abc123");
+        assert_eq!(keys.certificate_arn, CERT_ARN);
+        assert_eq!(keys.private_key_pem, PRIVATE_KEY);
+        assert_eq!(keys.public_key_pem.as_deref(), Some("PUBLIC"));
+        // The key stays out of Debug output and the API log.
+        assert!(!format!("{keys:?}").contains(PRIVATE_KEY));
+        assert!(!log.text().contains(PRIVATE_KEY));
+    }
+
+    /// A store that refuses, like a full disk: provisioning stops before attaching anything.
+    #[tokio::test]
+    async fn a_failing_store_stops_before_attaching() {
+        struct Refuse;
+        impl CredentialStore for Refuse {
+            type Saved = ();
+            fn save(&self, _: &NewCredentials<'_>) -> Result<(), AppError> {
+                Err(AppError::configuration("Could not save the private key"))
+            }
+            fn describe(&self, _: &()) -> String {
+                String::new()
+            }
+        }
+        let fake = FakeAws::new().json("POST", "/keys-and-certificate", created_cert());
+        let (session, _) = fake.session().await;
+        let outcome = session
+            .provision_certificate_with(
+                &Identity::Thing("t".into()),
+                &PolicyChoice::Existing("shared".into()),
+                &Refuse,
+            )
+            .await;
+        let err = outcome.error.unwrap();
+        assert_eq!(err.message, "Could not save the private key");
+        assert!(err
+            .details
+            .unwrap()
+            .contains("Created ACTIVE certificate abc123"));
+        assert!(fake
+            .requests_to("PUT", "/target-policies/shared")
+            .is_empty());
     }
 
     #[tokio::test]

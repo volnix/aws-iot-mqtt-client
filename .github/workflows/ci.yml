@@ -110,10 +110,19 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
+            ~/.cargo/bin/wasm-bindgen*
             target
           key: wasm-${{ hashFiles('Cargo.lock') }}
       # Every component except the native MQTT transport (iot-mqtt) must build for the browser.
       - run: scripts/wasm.sh build
+      - name: Install wasm-bindgen-test-runner (the wasm-bindgen version in Cargo.lock)
+        run: |
+          VERSION=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          if [ "$(wasm-bindgen --version 2>/dev/null)" != "wasm-bindgen $VERSION" ]; then
+            cargo install wasm-bindgen-cli --locked --version "$VERSION"
+          fi
+      # WebAssembly tests run in Node (preinstalled on the runner).
+      - run: scripts/wasm.sh test
 
   msrv:
     name: Minimum supported Rust version

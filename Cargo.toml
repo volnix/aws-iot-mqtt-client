@@ -47,12 +47,17 @@ iot-kit = { path = "crates/iot-kit" }
 iot-aws = { path = "crates/iot-aws" }
 iot-mqtt = { path = "crates/iot-mqtt" }
 
-# The AWS SDK crates' default "rustls" feature pulls in a legacy HTTPS stack (rustls 0.21, hyper
-# 0.14) with known advisories; "default-https-client" is the current rustls 0.23 client.
+# AWS SDK crates with no default features, so they also build for the browser. Native builds
+# add "default-https-client" and "rt-tokio" (crates/iot-aws/Cargo.toml). Don't use the SDK's
+# default "rustls" feature: it pulls in a legacy HTTPS stack (rustls 0.21, hyper 0.14) with
+# known advisories; "default-https-client" is the current rustls 0.23 client.
 aws-config = { version = "1.13", features = ["behavior-version-latest"] }
-aws-sdk-iot = { version = "1.135", default-features = false, features = ["default-https-client", "rt-tokio", "behavior-version-latest"] }
-aws-sdk-sts = { version = "1.124", default-features = false, features = ["default-https-client", "rt-tokio", "behavior-version-latest"] }
-aws-sdk-iotdataplane = { version = "1.121", default-features = false, features = ["default-https-client", "rt-tokio", "behavior-version-latest"] }
+aws-sdk-iot = { version = "1.135", default-features = false, features = ["behavior-version-latest"] }
+aws-sdk-sts = { version = "1.124", default-features = false, features = ["behavior-version-latest"] }
+aws-sdk-iotdataplane = { version = "1.121", default-features = false, features = ["behavior-version-latest"] }
+aws-types = "1"
+aws-smithy-async = "1"
+aws-smithy-runtime-api = { version = "1", features = ["client", "http-1x"] }
 # Distinguishes "no credentials" from other credential failures.
 aws-credential-types = "1"
 aws-smithy-http-client = { version = "1", default-features = false, features = ["test-util"] }
@@ -71,6 +76,13 @@ serde_json = "1"
 jiff = "1"
 # std::time::Instant panics on wasm32-unknown-unknown; this is the same type natively.
 web-time = "1"
+# Browser support (wasm32 only): fetch, timers, and JS interop.
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = "0.3"
+send_wrapper = { version = "0.6", features = ["futures"] }
+wasm-bindgen-test = "0.3"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 proptest = "1"
 tempfile = "3"

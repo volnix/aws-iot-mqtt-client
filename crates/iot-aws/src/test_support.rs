@@ -164,15 +164,15 @@ impl FakeAws {
     }
 
     /// An SDK config that sends every request to this fake, with static test credentials.
-    pub fn sdk_config(&self) -> aws_config::SdkConfig {
+    pub fn sdk_config(&self) -> aws_types::SdkConfig {
         self.sdk_config_with(SharedCredentialsProvider::new(Credentials::for_tests()))
     }
 
-    pub fn sdk_config_with(&self, creds: SharedCredentialsProvider) -> aws_config::SdkConfig {
+    pub fn sdk_config_with(&self, creds: SharedCredentialsProvider) -> aws_types::SdkConfig {
         let fake = self.clone();
-        aws_config::SdkConfig::builder()
-            .behavior_version(aws_config::BehaviorVersion::latest())
-            .region(aws_config::Region::new("us-east-1"))
+        aws_types::SdkConfig::builder()
+            .behavior_version(aws_sdk_iot::config::BehaviorVersion::latest())
+            .region(aws_types::region::Region::new("us-east-1"))
             .credentials_provider(creds)
             .retry_config(RetryConfig::disabled())
             .http_client(infallible_client_fn(move |req| fake.respond(req)))

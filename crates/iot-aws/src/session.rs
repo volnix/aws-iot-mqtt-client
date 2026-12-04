@@ -10,11 +10,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use aws_config::BehaviorVersion;
 use std::sync::Arc;
-use std::time::Instant;
 
-use aws_sdk_iot::config::{ProvideCredentials, Region};
+use aws_smithy_async::future::timeout::Timeout;
+use aws_smithy_async::rt::sleep::{default_async_sleep, AsyncSleep, SharedAsyncSleep};
+use aws_types::SdkConfig;
+use web_time::Instant;
+
+use aws_sdk_iot::config::ProvideCredentials;
 use aws_sdk_iot::error::{DisplayErrorContext, ProvideErrorMetadata, SdkError};
 use aws_sdk_iot::operation::RequestId;
 use aws_sdk_iot::types::ServiceType;
@@ -165,12 +168,29 @@ pub struct Session {
     /// From `sts:GetCallerIdentity`; `None` if that call failed (it's non-fatal).
     pub identity: Option<CallerIdentity>,
     /// Kept so data-plane clients can be built with the same credentials and region.
-    config: Arc<aws_config::SdkConfig>,
+    config: Arc<SdkConfig>,
+    /// Drives [`API_TIMEOUT`]: the SDK config's sleep, or tokio's on native targets.
+    sleep: Option<SharedAsyncSleep>,
     log: ApiLogSink,
+}
+
+/// Runs `fut`, giving up after `limit` if a sleep implementation is available.
+/// `Err(())` means it timed out.
+async fn with_timeout<F: std::future::Future>(
+    sleep: Option<&SharedAsyncSleep>,
+    limit: Duration,
+    fut: F,
+) -> Result<F::Output, ()> {
+    match sleep {
+        Some(sleep) => Timeout::new(fut, sleep.sleep(limit)).await.map_err(|_| ()),
+        None => Ok(fut.await),
+    }
 }
 
 /// Loads the SDK config via the standard chain (env, profile, SSO, process, IMDS/ECS) and
 /// verifies that credentials actually resolve, so failures surface as credential errors.
+/// Native targets only; elsewhere, build an [`SdkConfig`] and use [`session_from_config`].
+#[cfg(not(target_family = "wasm"))]
 pub async fn open_session(
     profile: Option<&str>,
     region: Option<&str>,
@@ -182,12 +202,12 @@ pub async fn open_session(
             return Err(missing_profile(p));
         }
     }
-    let mut loader = aws_config::defaults(BehaviorVersion::latest());
+    let mut loader = aws_config::defaults(aws_config::BehaviorVersion::latest());
     if let Some(p) = profile {
         loader = loader.profile_name(p);
     }
     if let Some(r) = region.filter(|r| !r.is_empty()) {
-        loader = loader.region(Region::new(r.to_owned()));
+        loader = loader.region(aws_types::region::Region::new(r.to_owned()));
     }
     let config = loader.load().await;
     session_from_config(config, profile, log).await
@@ -197,7 +217,7 @@ pub async fn open_session(
 /// looks up the caller identity. Use this instead of [`open_session`] to supply credentials,
 /// region, or an HTTP client from elsewhere (for example a host page, or test fakes).
 pub async fn session_from_config(
-    config: aws_config::SdkConfig,
+    config: SdkConfig,
     profile: Option<&str>,
     log: ApiLogSink,
 ) -> Result<Session, AppError> {
@@ -219,8 +239,9 @@ pub async fn session_from_config(
             profile.unwrap_or("(default chain)")
         ),
     ));
+    let sleep = config.sleep_impl().or_else(default_async_sleep);
     let started = Instant::now();
-    let resolved = tokio::time::timeout(API_TIMEOUT, provider.provide_credentials()).await;
+    let resolved = with_timeout(sleep.as_ref(), API_TIMEOUT, provider.provide_credentials()).await;
     let ms = started.elapsed().as_millis();
     match resolved {
         Err(_) => {
@@ -270,6 +291,7 @@ pub async fn session_from_config(
         region,
         identity: None,
         config: Arc::new(config.clone()),
+        sleep,
         log,
     };
     let sts = aws_sdk_sts::Client::new(&config);
@@ -299,6 +321,7 @@ pub async fn session_from_config(
 }
 
 /// A profile that isn't in the shared config or credentials file.
+#[cfg(not(target_family = "wasm"))]
 fn missing_profile(profile: &str) -> AppError {
     AppError::configuration(format!("AWS profile \"{profile}\" wasn't found")).with_action(format!(
         "Choose another profile, or create it with `aws configure --profile {profile}`."
@@ -408,7 +431,7 @@ impl Session {
     {
         (self.log)(PacketLogEntry::new(Direction::Sent, op, request));
         let started = Instant::now();
-        let result = tokio::time::timeout(API_TIMEOUT, fut).await;
+        let result = with_timeout(self.sleep.as_ref(), API_TIMEOUT, fut).await;
         let ms = started.elapsed().as_millis();
         let request_id =
             |id: Option<&str>| id.map(|i| format!(" requestId={i}")).unwrap_or_default();
@@ -884,7 +907,7 @@ where
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
     use super::*;
 
@@ -945,12 +968,13 @@ sso_start_url = https://example
 }
 
 /// `Session` calls against an in-process fake of the AWS endpoints (no network).
-#[cfg(test)]
+#[cfg(all(test, not(target_family = "wasm")))]
 mod session_tests {
     use super::*;
     use crate::test_support::FakeAws;
     use aws_credential_types::provider::SharedCredentialsProvider;
     use aws_credential_types::provider::{error::CredentialsError, future};
+    use aws_sdk_iot::config::{BehaviorVersion, Region};
     use serde_json::json;
 
     const ACCOUNT: &str = "123456789012";
@@ -1101,7 +1125,7 @@ mod session_tests {
 
     #[tokio::test]
     async fn missing_region_is_a_configuration_error() {
-        let config = aws_config::SdkConfig::builder()
+        let config = SdkConfig::builder()
             .behavior_version(BehaviorVersion::latest())
             .build();
         let err = session_from_config(config, None, discard_log())
@@ -1113,7 +1137,7 @@ mod session_tests {
 
     #[tokio::test]
     async fn missing_credentials_provider_is_a_credential_error() {
-        let config = aws_config::SdkConfig::builder()
+        let config = SdkConfig::builder()
             .behavior_version(BehaviorVersion::latest())
             .region(Region::new("us-east-1"))
             .build();

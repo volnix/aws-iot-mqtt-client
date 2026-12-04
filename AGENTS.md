@@ -6,13 +6,14 @@ releasing.
 
 ## Before you finish any change
 
-Run what CI runs. All five must pass:
+Run what CI runs. All six must pass:
 
 ```sh
 cargo fmt --all --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 scripts/wasm.sh build                        # components build for the browser
+scripts/wasm.sh test                         # WebAssembly tests in Node (see DEVELOPMENT.md)
 python3 scripts/generate_notice.py --check   # only fails if dependencies changed
 ```
 
@@ -36,6 +37,11 @@ python3 scripts/generate_notice.py --check   # only fails if dependencies change
   - Shared dependency versions go in the root `[workspace.dependencies]`.
   - Test helpers that other crates need go behind a `test-support` feature, enabled from
     `[dev-dependencies]`.
+  - Native-only dependencies and features (tokio runtimes, `aws-config`, the SDK's
+    `default-https-client`) go in `[target.'cfg(not(target_family = "wasm"))'.dependencies]`.
+  - A component never reads credentials itself in a browser: the consumer passes them in
+    (`iot_aws::browser::sdk_config`). Keep that path generic; don't add code for a specific
+    host page.
 
 - **Public repo:** never add internal hostnames, account IDs, credentials, personal paths, or
   internal tool names. Use `123456789012` as the example account ID.

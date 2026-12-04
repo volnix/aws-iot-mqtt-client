@@ -51,15 +51,19 @@ What a browser can and can't do decides how each component is split.
   policies attached to certificates, so the policy simulator stays an offline evaluator there.
 - **The AWS SDK works with consumer-supplied pieces.** `aws-sdk-iot` builds for the browser
   with its default features off. The consumer supplies an HTTP client (for example over
-  `fetch`), a time source, a sleep implementation, and credentials. `iot_aws::session_from_config`
-  accepts a prepared SDK config for this.
+  `fetch`), a time source, a sleep implementation, and credentials.
+  `iot_aws::browser::sdk_config` builds that config, and `iot_aws::session_from_config` opens a
+  session from it. The final WebAssembly binary must enable `jiff`'s `js` feature.
 
 ## Plan
 
 1. **Components (done).** Split the app into the crates above with no behavior change.
-2. **Platform-neutral AWS access.** Make `iot-aws` build for the browser: the SDK's own
-   timeouts instead of tokio's, native-only credential loading behind `cfg`, and a way to pass
-   credentials and an HTTP client in.
+2. **Platform-neutral AWS access (done).** `iot-aws` builds for the browser. Timeouts use the
+   SDK config's sleep implementation, credential loading from profiles is native-only, and
+   `iot_aws::browser` supplies a `fetch` HTTP client, clock, and timers around credentials the
+   consumer passes in. Provisioning keeps new keys in a `CredentialStore`: files natively
+   (`FolderStore`) or returned to the caller (`MemoryStore`). A WebAssembly test runs the
+   browser path in Node against a fake `fetch`.
 3. **Simulator inputs as a component.** Move the simulator's connection-context logic out of
    the app's UI into `iot-policy`, so every consumer evaluates the same way.
 4. **JavaScript bindings.** A `wasm-bindgen` crate per component that exposes it to JavaScript
