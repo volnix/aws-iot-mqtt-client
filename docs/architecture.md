@@ -33,6 +33,8 @@ crates/
   iot-kit-js        JavaScript bindings for iot-kit
   iot-shadow-js     JavaScript bindings for iot-shadow
   iot-aws-js        JavaScript bindings for iot-aws
+  iot-mqtt-core     MQTT 3.1.1/5 client with no I/O (any transport)
+  iot-mqtt-js       JavaScript bindings for iot-mqtt-core (WebSocket or any transport)
 ```
 
 A JavaScript consumer uses a binding crate's package:
@@ -42,6 +44,14 @@ import init, { defaultInputs, simulate } from "./iot_policy_js.js";
 await init();
 const env = { partition: "aws", region: "us-east-1", account: "123456789012" };
 const result = simulate({ ...defaultInputs(), client_id: "sensor-7" }, env);
+```
+
+An MQTT test client in a page, with credentials the page already has:
+
+```js
+const aws = await AwsSession.open({ access_key_id, secret_access_key, session_token }, "us-east-1");
+const url = await aws.mqttWebSocketUrl("abc123-ats.iot.us-east-1.amazonaws.com");
+const mqtt = connectWebSocket(url, { client_id: "web-1" }, (event) => render(event));
 ```
 
 Dependencies point one way: `iot-core` depends on nothing of ours, the other components
@@ -91,5 +101,18 @@ What a browser can and can't do decides how each component is split.
    cross as plain objects and convert inside each function (`tsify::Ts`), so bad input throws an
    ordinary `Error` and leaks nothing. Tests run in Node twice: from Rust with
    `wasm-bindgen-test`, and from JavaScript against the packed module (`scripts/wasm.sh pack`).
-5. **MQTT transports.** Separate the MQTT session logic from the transport, then add a
-   WebSocket + SigV4 transport alongside the native mutual-TLS one.
+5. **MQTT without sockets (done).** `iot-mqtt-core` is an MQTT 3.1.1/5 client with no I/O:
+   it takes received bytes and the time, and returns bytes to send and the same `MqttEvent`s
+   the native client reports. It's tested against the repository's TLS test broker on both
+   protocol versions. `iot_aws::mqtt_websocket_url` presigns `wss://<endpoint>/mqtt` (SigV4,
+   service `iotdevicegateway`, session token appended after signing). `iot-mqtt-js` exposes
+   the client as `MqttSession` over any transport, and `connectWebSocket` over the host's
+   `WebSocket`; `AwsSession.mqttWebSocketUrl` gives the URL.
+
+## Next
+
+- **The desktop app on `iot-mqtt-core`.** The app still uses `rumqttc` for its mutual-TLS
+  connection. Driving `iot-mqtt-core` over a TLS socket instead would give both front ends
+  one MQTT implementation (and drop the old `rustls-webpki` that `rumqttc` pulls in).
+- **Custom authorizers.** `MqttOptions` already takes a username and password; a helper for
+  the authorizer query parameters would complete it.

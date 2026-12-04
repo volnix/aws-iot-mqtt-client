@@ -143,6 +143,10 @@ python3 scripts/generate_notice.py --check   # only fails if dependencies change
   - Widgets scrolled out of a `ScrollArea` still report a rect. Call `node.scroll_to_me()`
     and step before clicking them.
   - A modal needs a few `run_steps` after opening before its contents are in the tree.
+- **Two MQTT clients:** the desktop app uses `crates/iot-mqtt` (rumqttc over mutual TLS);
+  browsers use `crates/iot-mqtt-core` (no I/O, `mqtt5-protocol`). Both report
+  `iot_core::mqtt::MqttEvent` and log packets with the same names and details; keep them
+  alike. AWS IoT Core supports QoS 0 and 1 only.
 - **MQTT protocol versions:** `crates/iot-mqtt` has separate MQTT 3.1.1 (`rumqttc`) and MQTT 5
   (`rumqttc::v5`) drivers. Their `QoS`, `Packet`, and error types are distinct. Change both,
   and keep `unreachable_endpoint_reports_error` covering both.

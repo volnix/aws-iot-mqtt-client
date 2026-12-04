@@ -133,6 +133,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "allocator-api2"
+version = "0.2.22"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
+
+[[package]]
 name = "android-activity"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -935,6 +941,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "bebytes"
+version = "3.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ff861c526cb93ea81d699f1735da6822d237d44423f554e9b2cb07324583be74"
+dependencies = [
+ "bebytes_derive",
+ "bytes",
+]
+
+[[package]]
+name = "bebytes_derive"
+version = "3.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b427575bb0e240b9eddf3257d72ccd9b86b2c2ce4e37d98cb1431225565ef02e"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "bit-set"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1105,6 +1132,9 @@ name = "bytes"
 version = "1.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
+dependencies = [
+ "portable-atomic",
+]
 
 [[package]]
 name = "bytes-utils"
@@ -2295,6 +2325,8 @@ version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 dependencies = [
+ "allocator-api2",
+ "equivalent",
  "foldhash 0.2.0",
 ]
 
@@ -2578,6 +2610,7 @@ dependencies = [
  "aws-sdk-iot",
  "aws-sdk-iotdataplane",
  "aws-sdk-sts",
+ "aws-sigv4",
  "aws-smithy-async",
  "aws-smithy-http-client",
  "aws-smithy-runtime-api",
@@ -2590,6 +2623,7 @@ dependencies = [
  "js-sys",
  "send_wrapper",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
  "wasm-bindgen",
@@ -2683,6 +2717,38 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "webpki-roots",
+]
+
+[[package]]
+name = "iot-mqtt-core"
+version = "1.5.0"
+dependencies = [
+ "bytes",
+ "iot-core",
+ "iot-mqtt",
+ "jiff",
+ "mqtt5-protocol",
+ "rustls",
+ "tokio",
+ "tokio-rustls",
+ "web-time",
+]
+
+[[package]]
+name = "iot-mqtt-js"
+version = "1.5.0"
+dependencies = [
+ "iot-core",
+ "iot-mqtt-core",
+ "jiff",
+ "js-sys",
+ "serde",
+ "serde-wasm-bindgen",
+ "serde_bytes",
+ "tsify",
+ "wasm-bindgen",
+ "web-sys",
+ "web-time",
 ]
 
 [[package]]
@@ -3082,6 +3148,23 @@ checksum = "bb85c154ba489f01b25c0d36ae69a87e4a1c73a72631fc6c0eb6dde34a73e44b"
 dependencies = [
  "num-traits",
  "pxfm",
+]
+
+[[package]]
+name = "mqtt5-protocol"
+version = "0.17.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "edbdde105e13f4a2673850f855403e08b42c8ca2b9610c804233191fd7e721ea"
+dependencies = [
+ "bebytes",
+ "bytes",
+ "hashbrown 0.17.1",
+ "portable-atomic",
+ "portable-atomic-util",
+ "serde",
+ "thiserror 2.0.21",
+ "tracing",
+ "web-time",
 ]
 
 [[package]]

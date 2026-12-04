@@ -150,11 +150,13 @@ See [docs/architecture.md](docs/architecture.md) for the design and the WebAssem
 | `crates/iot-policy` | `sim`: offline policy evaluation for MQTT operations. `inputs`: the simulator's editable inputs, their connection context, and evaluation. `templates`: best-practice policies, ARN scopes, policy name and document checks | ✔ |
 | `crates/iot-shadow` | Device Shadow topics, payloads, response handling, and delta; the shadow form editor's typed fields | ✔ |
 | `crates/iot-kit` | Connection kits (C for coreMQTT v5 and v2, Python, MicroPython) and `mosquitto_pub`/`mosquitto_sub` commands | ✔ |
-| `crates/iot-aws` | Credential resolution, logged IoT/STS/data-plane calls, endpoint discovery, certificate provisioning into a `CredentialStore` (files or memory). Natively: AWS profiles and the default chain. `browser` (wasm32): a `fetch` HTTP client, clock, and timers, with credentials from the host. `test_support` (feature `test-support`): fake AWS endpoints | ✔ |
+| `crates/iot-aws` | Credential resolution, logged IoT/STS/data-plane calls, endpoint discovery, SigV4-presigned MQTT-over-WebSocket URLs, certificate provisioning into a `CredentialStore` (files or memory). Natively: AWS profiles and the default chain. `browser` (wasm32): a `fetch` HTTP client, clock, and timers, with credentials from the host. `test_support` (feature `test-support`): fake AWS endpoints | ✔ |
 | `crates/iot-policy-js` | JavaScript/TypeScript bindings for `iot-policy` (`wasm-bindgen`, TypeScript types from `tsify`). `scripts/wasm.sh pack` builds the package into `dist/js/` | wasm only |
 | `crates/iot-kit-js` | JavaScript/TypeScript bindings for `iot-kit`: connection kits (file contents as `Uint8Array`) and mosquitto commands | wasm only |
 | `crates/iot-shadow-js` | JavaScript/TypeScript bindings for `iot-shadow`: topics, update payloads, delta, form fields, and a `ShadowTracker` for responses the caller receives | wasm only |
 | `crates/iot-aws-js` | JavaScript/TypeScript bindings for `iot-aws`: an `AwsSession` opened with host credentials, for Things, endpoints, named shadows, policies, and provisioning (keys returned, not stored) | wasm only |
+| `crates/iot-mqtt-core` | A transport-independent MQTT 3.1.1/5 client (bytes and time in, bytes and the shared `MqttEvent`s out), on `mqtt5-protocol`. Tested against the TLS test broker | ✔ |
+| `crates/iot-mqtt-js` | JavaScript/TypeScript bindings for `iot-mqtt-core`: `MqttSession` over any transport, and `connectWebSocket` | wasm only |
 | `crates/iot-mqtt` | MQTT 3.1.1 and 5 connections over mutual TLS (rumqttc + rustls). `broker` (feature `test-support`): a TLS test broker | native only |
 
 `scripts/wasm.sh build` builds the ✔ crates for `wasm32-unknown-unknown`, and `scripts/wasm.sh test`

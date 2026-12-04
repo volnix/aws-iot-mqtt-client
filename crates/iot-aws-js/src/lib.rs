@@ -327,6 +327,21 @@ impl AwsSession {
         })
     }
 
+    /// A SigV4-presigned `wss://<endpoint>/mqtt` URL for MQTT over WebSockets, signed with the
+    /// session's credentials. Open it within 5 minutes (for example with `connectWebSocket` from
+    /// `iot-mqtt-js`). The connection is authorized by the credentials' IAM policy.
+    #[wasm_bindgen(js_name = mqttWebSocketUrl, unchecked_return_type = "Promise<string>")]
+    pub fn mqtt_web_socket_url(&self, endpoint: String) -> js_sys::Promise {
+        let session = self.session.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let url = session
+                .mqtt_websocket_url(&endpoint)
+                .await
+                .map_err(js_error)?;
+            Ok(url.into())
+        })
+    }
+
     /// Creates a policy and resolves to its ARN. **Changes the account**: call it only after
     /// the user confirms.
     #[wasm_bindgen(js_name = createPolicy, unchecked_return_type = "Promise<string>")]

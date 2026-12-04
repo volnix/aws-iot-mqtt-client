@@ -1,0 +1,34 @@
+# Copyright 2026 Nick Volgas
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "iot-mqtt-js"
+description = "JavaScript and TypeScript bindings (WebAssembly) for iot-mqtt-core: an MQTT 3.1.1/5 client over a WebSocket or any transport the host provides."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Only meaningful in a JavaScript host; natively this crate is empty.
+[target.'cfg(target_family = "wasm")'.dependencies]
+iot-mqtt-core.workspace = true
+iot-core = { workspace = true, features = ["ts"] }
+serde.workspace = true
+serde_bytes.workspace = true
+serde-wasm-bindgen.workspace = true
+tsify.workspace = true
+wasm-bindgen.workspace = true
+js-sys.workspace = true
+web-sys = { workspace = true, features = ["BinaryType", "CloseEvent", "Event", "MessageEvent", "WebSocket"] }
+web-time.workspace = true
+# This crate is a final WebAssembly binary: message and log timestamps use the JavaScript clock.
+jiff = { workspace = true, features = ["js"] }
+
+[lints]
+workspace = true

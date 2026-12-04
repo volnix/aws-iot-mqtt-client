@@ -403,6 +403,11 @@ fn to_sorted(map: Option<&std::collections::HashMap<String, String>>) -> BTreeMa
 }
 
 impl Session {
+    /// The SDK config the session was opened with (credentials, region, HTTP client, clock).
+    pub fn sdk_config(&self) -> &SdkConfig {
+        &self.config
+    }
+
     pub fn account(&self) -> Option<&str> {
         self.identity.as_ref().map(|i| i.account.as_str())
     }

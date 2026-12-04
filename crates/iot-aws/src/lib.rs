@@ -15,6 +15,9 @@ pub use session::*;
 
 pub mod provision;
 
+mod websocket;
+pub use websocket::*;
+
 #[cfg(target_family = "wasm")]
 pub mod browser;
 

@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Reusable components.** The app's logic is now a set of Rust crates under `crates/`, so
+  other front ends can use it. Every component except the native MQTT transport also builds
+  for WebAssembly (`wasm32-unknown-unknown`). See `docs/architecture.md`.
+- **JavaScript and TypeScript packages** (`scripts/wasm.sh pack`) for the policy simulator,
+  connection kits, Device Shadows, AWS IoT calls with credentials the host supplies, and an
+  MQTT client over WebSockets (SigV4-presigned) or any transport.
+
+### Changed
+
+- NOTICE lists only the crates release builds link, not test-only ones.
+
 ## [1.5.0] - 2026-12-03
 
 A policy simulator that fills in the connection context from your account and creates the

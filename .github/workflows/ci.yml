@@ -115,6 +115,10 @@ jobs:
           key: wasm-${{ hashFiles('Cargo.lock') }}
       # Every component except the native MQTT transport (iot-mqtt) must build for the browser.
       - run: scripts/wasm.sh build
+      # The JavaScript tests use Node's built-in WebSocket client (Node 22 or later).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Install wasm-bindgen-test-runner (the wasm-bindgen version in Cargo.lock)
         run: |
           VERSION=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')

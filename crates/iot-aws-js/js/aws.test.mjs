@@ -84,6 +84,17 @@ test("provisioning returns the new keys and lists what it did", async () => {
   assert.deepEqual(writes.map((r) => r.method), ["POST", "POST", "PUT", "PUT"]);
 });
 
+test("presigns an MQTT over WebSocket URL with the host's credentials", async () => {
+  installFakeAws();
+  const session = await AwsSession.open(credentials, "us-east-1");
+  const url = await session.mqttWebSocketUrl("abc-ats.iot.us-east-1.amazonaws.com");
+  assert.match(url, /^wss:\/\/abc-ats\.iot\.us-east-1\.amazonaws\.com\/mqtt\?X-Amz-Algorithm=AWS4-HMAC-SHA256&/);
+  assert.match(url, /X-Amz-Credential=AKIDEXAMPLE%2F\d{8}%2Fus-east-1%2Fiotdevicegateway%2Faws4_request/);
+  assert.match(url, /X-Amz-Signature=[0-9a-f]{64}/);
+  assert.match(url, /X-Amz-Security-Token=token-from-the-host/);
+  await assert.rejects(session.mqttWebSocketUrl(""), (e) => e.category === "Configuration");
+});
+
 test("the TypeScript declarations describe the API", () => {
   const dts = readFileSync(join(dir, "iot_aws_js.d.ts"), "utf8");
   for (const declaration of [
@@ -93,6 +104,7 @@ test("the TypeScript declarations describe the API", () => {
     "listThings(): Promise<ThingList>",
     "provisionCertificate(identity: Identity, policy: PolicyToAttach): Promise<Provisioned>",
     "export interface HostCredentials",
+    "mqttWebSocketUrl(endpoint: string): Promise<string>",
   ]) {
     assert.ok(dts.includes(declaration), `missing: ${declaration}`);
   }
