@@ -569,12 +569,35 @@ pub fn glass_frame(ui: &egui::Ui) -> egui::Frame {
 
 /// A glass card that groups related controls.
 pub fn card<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    glass_frame(ui)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            add(ui)
-        })
-        .inner
+    let out = glass_frame(ui).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        add(ui)
+    });
+    paint_sheen(ui, out.response.rect);
+    out.inner
+}
+
+/// A bright hairline along the top edge of a glass panel, like light catching the glass.
+fn paint_sheen(ui: &egui::Ui, rect: Rect) {
+    let p = Palette::of(ui);
+    let r = f32::from(metrics(ui).card_radius);
+    let y = rect.top() + 1.0;
+    let (x0, x1) = (rect.left() + r, rect.right() - r);
+    if x1 > x0 {
+        let mut line = Mesh::default();
+        let edge = p.glass_border.gamma_multiply(0.0);
+        let mid = p.glass_border;
+        let mx = (x0 + x1) / 2.0;
+        for (x, c) in [(x0, edge), (mx, mid), (x1, edge)] {
+            line.colored_vertex(Pos2::new(x, y), c);
+            line.colored_vertex(Pos2::new(x, y + 1.5), c);
+        }
+        line.add_triangle(0, 1, 2);
+        line.add_triangle(1, 2, 3);
+        line.add_triangle(2, 3, 4);
+        line.add_triangle(3, 4, 5);
+        ui.painter().add(Shape::mesh(line));
+    }
 }
 
 /// A glass card that extends down to `bottom` (a screen y coordinate), so cards side by side
@@ -625,7 +648,7 @@ pub fn rail_frame(ui: &egui::Ui) -> egui::Frame {
     egui::Frame::new()
         .fill(p.glass_strong)
         .stroke(Stroke::new(1.0, p.glass_border))
-        .corner_radius(CornerRadius::same(14))
+        .corner_radius(CornerRadius::same(24))
         .inner_margin(Margin::symmetric(8, 10))
         .shadow(Shadow {
             offset: [0, 8],

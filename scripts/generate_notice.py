@@ -44,26 +44,42 @@ Rust crates:
 
 
 def runtime_packages():
+    """Third-party crates linked into the app on any platform.
+
+    `cargo tree` gives the set, because it resolves features the way a release build does:
+    test-only features (enabled through dev-dependencies) don't pull in their crates.
+    `cargo metadata` gives the license and repository of each.
+    """
     meta = json.loads(
         subprocess.check_output(
             ["cargo", "metadata", "--format-version", "1", "--locked"], cwd=ROOT
         )
     )
-    packages = {p["id"]: p for p in meta["packages"]}
-    nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
-    root = meta["resolve"]["root"]
-    seen, stack = set(), [root]
-    while stack:
-        pkg_id = stack.pop()
-        if pkg_id in seen:
-            continue
-        seen.add(pkg_id)
-        for dep in nodes[pkg_id]["deps"]:
-            if any(k["kind"] in (None, "build") for k in dep["dep_kinds"]):
-                stack.append(dep["pkg"])
-    seen.discard(root)
+    root = next(p for p in meta["packages"] if p["id"] == meta["resolve"]["root"])
+    tree = subprocess.check_output(
+        [
+            # "all" rather than each release target: with an explicit target, cargo tree
+            # leaves out build dependencies and proc macros, which ship too.
+            "cargo", "tree", "--locked", "-p", root["name"], "--target", "all",
+            "-e", "normal,build", "--prefix", "none", "--format", "{p}",
+        ],
+        cwd=ROOT,
+        text=True,
+    )
+    shipped = set()
+    for line in tree.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[1].startswith("v"):
+            shipped.add((parts[0], parts[1][1:]))
+    # Our own crates (the app and crates/*) aren't third-party dependencies.
+    ours = set(meta["workspace_members"])
     return sorted(
-        (packages[i] for i in seen), key=lambda p: (p["name"].lower(), p["version"])
+        (
+            p
+            for p in meta["packages"]
+            if (p["name"], p["version"]) in shipped and p["id"] not in ours
+        ),
+        key=lambda p: (p["name"].lower(), p["version"]),
     )
 
 

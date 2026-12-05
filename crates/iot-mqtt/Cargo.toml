@@ -1,0 +1,40 @@
+# Copyright 2026 Nick Volgas
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "iot-mqtt"
+description = "MQTT 3.1.1 and 5 over mutual TLS (X.509 client certificates) to AWS IoT Core, for native targets: a tokio TLS transport for iot-mqtt-core."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+iot-core.workspace = true
+iot-mqtt-core.workspace = true
+tokio-rustls.workspace = true
+web-time.workspace = true
+rustls.workspace = true
+webpki-roots.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "net", "io-util"] }
+# Test support (feature "test-support"): a local TLS broker.
+iot-shadow = { workspace = true, optional = true }
+rcgen = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+
+
+[features]
+test-support = ["dep:iot-shadow", "dep:rcgen", "dep:serde_json", "tokio/net", "tokio/io-util"]
+
+[dev-dependencies]
+iot-shadow.workspace = true
+rcgen.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "io-util", "test-util"] }
+tokio-rustls.workspace = true
+
+[lints]
+workspace = true

@@ -87,7 +87,7 @@ jobs:
         # Test-only helpers (the fake AWS endpoints and broker, the UI tests) aren't counted.
         run: >-
           cargo llvm-cov --locked --lcov --output-path lcov.info
-          --ignore-filename-regex '(test_support|ui_tests)\.rs$'
+          --ignore-filename-regex '(test_support|ui_tests|broker)\.rs$'
       - name: Upload to Codecov
         uses: codecov/codecov-action@v7
         with:
@@ -95,6 +95,54 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           # Until the CODECOV_TOKEN secret is set, the upload is skipped without failing CI.
           fail_ci_if_error: false
+
+  wasm:
+    name: Components build for WebAssembly
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/wasm-bindgen*
+            target
+          key: wasm-${{ hashFiles('Cargo.lock') }}
+      # Every component except the native MQTT transport (iot-mqtt) must build for the browser.
+      - run: scripts/wasm.sh build
+      # Tests run on the size-optimized packages that ship (wasm-opt is required).
+      - name: Install binaryen (wasm-opt)
+        run: scripts/install-binaryen.sh >> "$GITHUB_PATH"
+      # The JavaScript tests use Node's built-in WebSocket client (Node 22 or later).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install wasm-bindgen-test-runner (the wasm-bindgen version in Cargo.lock)
+        run: |
+          VERSION=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          if [ "$(wasm-bindgen --version 2>/dev/null)" != "wasm-bindgen $VERSION" ]; then
+            cargo install wasm-bindgen-cli --locked --version "$VERSION"
+          fi
+      # WebAssembly tests run in Node (preinstalled on the runner).
+      - run: scripts/wasm.sh test
+        env:
+          WASM_OPT: require
+      # The React example builds against the packages, and they run in a real browser
+      # (headless Chrome, preinstalled on the runner) against a local fake broker.
+      - name: Example web app builds and runs in Chrome
+        working-directory: examples/mqtt-test-client
+        env:
+          CHROME_ARGS: --no-sandbox
+          WASM_OPT: require
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          node scripts/browser-smoke/browser-smoke.mjs
 
   msrv:
     name: Minimum supported Rust version
@@ -105,7 +153,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y $LINUX_DEPS
       - name: Install Rust (rust-version from Cargo.toml)
         run: |
-          MSRV=$(grep -m1 '^rust-version' Cargo.toml | cut -d'"' -f2)
+          MSRV=$(grep -m1 '^rust-version = ' Cargo.toml | cut -d'"' -f2)
           rustup toolchain install "$MSRV" --profile minimal
           rustup default "$MSRV"
       - run: cargo check --all-targets --locked

@@ -1,0 +1,29 @@
+{
+  "name": "mqtt-test-client-example",
+  "private": true,
+  "version": "0.0.0",
+  "description": "A trimmed-down MQTT test client in React and Cloudscape, built on the WebAssembly packages from this repository.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "wasm": "node scripts/build-wasm.mjs",
+    "dev": "npm run wasm && vite",
+    "build": "npm run wasm && tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test:browser": "npm run wasm && node scripts/browser-smoke/browser-smoke.mjs"
+  },
+  "dependencies": {
+    "@cloudscape-design/components": "^3.0.1433",
+    "@cloudscape-design/global-styles": "^1.0.72",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}

@@ -23,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BINARY = "aws-iot-mqtt-client"
 # Paths whose changes need a rebuild. assets/theme.json is reloaded live instead.
-WATCHED = [ROOT / "src", ROOT / "Cargo.toml", ROOT / "Cargo.lock", ROOT / "assets"]
+WATCHED = [ROOT / "src", ROOT / "crates", ROOT / "Cargo.toml", ROOT / "Cargo.lock", ROOT / "assets"]
 IGNORED = {ROOT / "assets" / "theme.json"}
 POLL_SECONDS = 0.4
 # Wait for a burst of saves (format-on-save, multi-file edits) to settle.
@@ -101,7 +101,7 @@ def main() -> int:
         if build(args.release):
             app = launch(args.release, args.app_args)
         state = snapshot()
-        log("watching src/, assets/, Cargo.toml (Ctrl+C to stop)")
+        log("watching src/, crates/, assets/, Cargo.toml (Ctrl+C to stop)")
         while True:
             time.sleep(POLL_SECONDS)
             current = snapshot()

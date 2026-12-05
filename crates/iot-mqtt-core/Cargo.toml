@@ -1,0 +1,30 @@
+# Copyright 2026 Nick Volgas
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "iot-mqtt-core"
+description = "Transport-independent MQTT 3.1.1 and 5 client for AWS IoT Core: feed it bytes and the time, send what it returns. No I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+iot-core.workspace = true
+mqtt5-protocol.workspace = true
+bytes.workspace = true
+jiff.workspace = true
+web-time.workspace = true
+
+# Interop tests against the TLS test broker (native only).
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+iot-mqtt = { workspace = true, features = ["test-support"] }
+rustls.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "io-util", "macros", "time"] }
+tokio-rustls.workspace = true
+
+[lints]
+workspace = true

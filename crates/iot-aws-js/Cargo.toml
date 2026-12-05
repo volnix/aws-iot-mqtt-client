@@ -1,0 +1,39 @@
+# Copyright 2026 Nick Volgas
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "iot-aws-js"
+description = "JavaScript and TypeScript bindings (WebAssembly) for iot-aws: AWS IoT control-plane calls with credentials the host supplies."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Only meaningful in a JavaScript host; natively this crate is empty.
+[target.'cfg(target_family = "wasm")'.dependencies]
+iot-aws.workspace = true
+iot-core.workspace = true
+iot-policy = { workspace = true, features = ["ts"] }
+aws-credential-types.workspace = true
+serde.workspace = true
+tsify.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+js-sys.workspace = true
+send_wrapper.workspace = true
+# Compiles the AWS SDK's log calls out of release builds (nothing collects them here).
+tracing.workspace = true
+# This crate is a final WebAssembly binary: log timestamps use the JavaScript clock.
+jiff = { workspace = true, features = ["js"] }
+
+[target.'cfg(target_family = "wasm")'.dev-dependencies]
+wasm-bindgen-test.workspace = true
+
+[lints]
+workspace = true
