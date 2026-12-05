@@ -27,6 +27,8 @@ wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
 js-sys.workspace = true
 send_wrapper.workspace = true
+# Compiles the AWS SDK's log calls out of release builds (nothing collects them here).
+tracing.workspace = true
 # This crate is a final WebAssembly binary: log timestamps use the JavaScript clock.
 jiff = { workspace = true, features = ["js"] }
 

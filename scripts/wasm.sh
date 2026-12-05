@@ -9,7 +9,7 @@
 #                           packed bindings
 #   scripts/wasm.sh pack [web|bundler|nodejs]
 #                           build the JavaScript packages (WebAssembly, JS glue, and .d.ts) into
-#                           dist/js/<crate>/<target>/ (default: web)
+#                           dist/js/<crate>/<target>/ (default: web), size-optimized
 #
 # Needs: rustup target add wasm32-unknown-unknown
 # For "test", also Node and wasm-bindgen-test-runner at the wasm-bindgen version in Cargo.lock:
@@ -24,16 +24,34 @@ WASM_TESTS="iot-aws:browser iot-policy-js:js iot-kit-js:js iot-shadow-js:js iot-
 # JavaScript binding crates. Each has JavaScript tests in crates/<crate>/js/*.test.mjs.
 JS_CRATES="iot-policy-js iot-kit-js iot-shadow-js iot-aws-js iot-mqtt-js"
 
+# Shrinks a .wasm file in place with binaryen's wasm-opt. Set WASM_OPT=require (CI and
+# releases do) to fail when wasm-opt is missing instead of skipping.
+optimize() {
+    if command -v wasm-opt >/dev/null; then
+        wasm-opt -Oz --strip-debug --strip-producers "$1" -o "$1.opt"
+        mv "$1.opt" "$1"
+    elif [ "${WASM_OPT:-}" = require ]; then
+        echo "wasm-opt not found: install binaryen (scripts/install-binaryen.sh)" >&2
+        exit 1
+    else
+        echo "note: wasm-opt not found, so $1 isn't size-optimized (install binaryen)" >&2
+    fi
+}
+
+# Builds each JavaScript package as it ships: the wasm-release profile (size-optimized), then
+# wasm-bindgen for the target, then wasm-opt.
 pack() {
     target=$1
     for crate in $JS_CRATES; do
         lib=$(echo "$crate" | tr - _)
         out="dist/js/$crate/$target"
         echo "== $crate -> $out"
-        cargo build --locked --release -p "$crate" --target wasm32-unknown-unknown
+        cargo build --locked --profile wasm-release -p "$crate" --target wasm32-unknown-unknown
         rm -rf "$out"
         wasm-bindgen --target "$target" --out-dir "$out" \
-            "target/wasm32-unknown-unknown/release/$lib.wasm"
+            "target/wasm32-unknown-unknown/wasm-release/$lib.wasm"
+        optimize "$out/${lib}_bg.wasm"
+        echo "   $(wc -c < "$out/${lib}_bg.wasm" | tr -d ' ') bytes"
     done
 }
 

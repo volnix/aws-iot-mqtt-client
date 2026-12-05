@@ -115,6 +115,9 @@ jobs:
           key: wasm-${{ hashFiles('Cargo.lock') }}
       # Every component except the native MQTT transport (iot-mqtt) must build for the browser.
       - run: scripts/wasm.sh build
+      # Tests run on the size-optimized packages that ship (wasm-opt is required).
+      - name: Install binaryen (wasm-opt)
+        run: scripts/install-binaryen.sh >> "$GITHUB_PATH"
       # The JavaScript tests use Node's built-in WebSocket client (Node 22 or later).
       - uses: actions/setup-node@v4
         with:
@@ -127,12 +130,15 @@ jobs:
           fi
       # WebAssembly tests run in Node (preinstalled on the runner).
       - run: scripts/wasm.sh test
+        env:
+          WASM_OPT: require
       # The React example builds against the packages, and they run in a real browser
       # (headless Chrome, preinstalled on the runner) against a local fake broker.
       - name: Example web app builds and runs in Chrome
         working-directory: examples/mqtt-test-client
         env:
           CHROME_ARGS: --no-sandbox
+          WASM_OPT: require
         run: |
           npm ci --no-audit --no-fund
           npm run build

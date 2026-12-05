@@ -112,6 +112,30 @@ What a browser can and can't do decides how each component is split.
    transport for `iot-mqtt-core`, so the desktop and the browser run the same MQTT code.
    `rumqttc` is gone, and with it the old `rustls-webpki` and its ignored advisories.
 
+## Size
+
+The JavaScript packages are built with the `wasm-release` profile (`opt-level = "z"`, fat
+LTO, one codegen unit) and `wasm-opt -Oz`. Two dependency settings matter as much:
+
+- **No bundled time-zone database.** `jiff` bundles the IANA database on WebAssembly and
+  Windows by default (about 80 KB gzipped). The packages hand out UTC timestamps, so it's off
+  workspace-wide and turned back on only for the desktop app on Windows.
+- **No SDK logging.** `iot-aws-js` turns on `tracing`'s `release_max_level_off`, compiling the
+  AWS SDK's log calls out; nothing collects them in a browser.
+
+Unused SDK operations are already removed by link-time optimization. Gzipped sizes:
+
+| Package | Size |
+| --- | --- |
+| `iot-aws-js` | ~640 KB |
+| `iot-mqtt-js` | ~130 KB |
+| `iot-policy-js` | ~95 KB |
+| `iot-kit-js` | ~75 KB |
+| `iot-shadow-js` | ~75 KB |
+
+Most of what's left in `iot-aws-js` is the AWS SDK's runtime (the request pipeline, signing,
+and endpoint rules).
+
 ## Example
 
 [`examples/mqtt-test-client`](../examples/mqtt-test-client) is a trimmed-down MQTT test client
@@ -120,8 +144,6 @@ in React and Cloudscape, built only on `iot-aws-js` and `iot-mqtt-js`. Its brows
 
 ## Next
 
-- **Smaller WebAssembly.** The packages aren't size-optimized yet (no `wasm-opt`), and
-  `iot-aws-js` links every AWS IoT operation the SDK has.
 
 - **Custom authorizers.** `MqttOptions` already takes a username and password; a helper for
   the authorizer query parameters would complete it.

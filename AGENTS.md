@@ -39,6 +39,10 @@ python3 scripts/generate_notice.py --check   # only fails if dependencies change
     `[dev-dependencies]`.
   - Native-only dependencies and features (tokio runtimes, `aws-config`, the SDK's
     `default-https-client`) go in `[target.'cfg(not(target_family = "wasm"))'.dependencies]`.
+  - JavaScript packages ship from the `wasm-release` profile plus `wasm-opt`
+    (`scripts/wasm.sh pack`, `scripts/package.py --js`); watch their size. `jiff`'s bundled
+    time-zone database is off except for the Windows desktop app; don't turn it back on for
+    WebAssembly.
   - JavaScript bindings live in `crates/<component>-js`. Derive `tsify::Tsify` on exported
     types behind the component's `ts` feature, and take and return `tsify::Ts<T>` (never the
     deprecated `into_wasm_abi`/`from_wasm_abi`, which leak memory on bad input). Add tests in

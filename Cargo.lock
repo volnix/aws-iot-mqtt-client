@@ -2633,6 +2633,7 @@ dependencies = [
  "js-sys",
  "send_wrapper",
  "serde",
+ "tracing",
  "tsify",
  "wasm-bindgen",
  "wasm-bindgen-futures",

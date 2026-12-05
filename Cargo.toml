@@ -74,7 +74,10 @@ sha2 = "0.11"
 x509-parser = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-jiff = "1"
+# Without jiff's bundled time-zone database (on by default for WebAssembly and Windows): the
+# JavaScript packages hand out UTC timestamps, and the desktop app turns it back on for Windows
+# below. macOS and Linux read the system's zoneinfo.
+jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tz-fat", "tzdb-zoneinfo", "tzdb-concatenated", "perf-inline"] }
 # std::time::Instant panics on wasm32-unknown-unknown; this is the same type natively.
 web-time = "1"
 # Browser support (wasm32 only): fetch, timers, and JS interop.
@@ -88,6 +91,9 @@ wasm-bindgen-test = "0.3"
 tsify = { version = "0.5", default-features = false, features = ["js"] }
 serde-wasm-bindgen = "0.6"
 serde_bytes = "0.11"
+# The AWS SDK logs through `tracing`; nothing collects it in a browser, so iot-aws-js compiles
+# those calls out of release builds.
+tracing = { version = "0.1", default-features = false, features = ["release_max_level_off"] }
 # MQTT 3.1.1 and 5 packet encoding and decoding, with no I/O (iot-mqtt-core).
 mqtt5-protocol = { version = "0.17", default-features = false, features = ["std"] }
 bytes = "1"
@@ -116,6 +122,10 @@ jiff.workspace = true
 window-vibrancy = "0.8"
 raw-window-handle = "0.6"
 
+# Windows has no zoneinfo, so local times need jiff's bundled time-zone database.
+[target.'cfg(windows)'.dependencies]
+jiff = { workspace = true, features = ["tzdb-bundle-platform"] }
+
 # macOS: finds the window's frame view, so the blur goes behind the app (see app.rs).
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
@@ -133,3 +143,14 @@ tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util", "net", "io-util"] }
 # Drives the UI in tests: finds widgets by label and clicks or types into them.
 egui_kittest = "0.37"
+
+# The WebAssembly packages (scripts/wasm.sh pack): optimized for size. The desktop app keeps
+# the default release profile.
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+# Not `strip`: wasm-bindgen reads the target-features section; wasm-opt strips afterwards.
+debug = false
+panic = "abort"

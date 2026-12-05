@@ -159,6 +159,12 @@ See [docs/architecture.md](docs/architecture.md) for the design and the WebAssem
 | `crates/iot-mqtt-js` | JavaScript/TypeScript bindings for `iot-mqtt-core`: `MqttSession` over any transport, and `connectWebSocket` | wasm only |
 | `crates/iot-mqtt` | The desktop's MQTT transport: `iot-mqtt-core` over tokio TCP and mutual TLS (rustls), with the `x-amzn-mqtt-ca` ALPN on port 443. `broker` (feature `test-support`): a TLS test broker | native only |
 
+The JavaScript packages are built with the `wasm-release` Cargo profile (optimized for size,
+with link-time optimization) and then shrunk with binaryen's `wasm-opt`: install binaryen with
+your package manager (`brew install binaryen`) or `scripts/install-binaryen.sh`. Without it,
+`scripts/wasm.sh pack` warns and skips that step; CI and releases set `WASM_OPT=require`. To
+build the release packages locally: `python3 scripts/package.py --js`.
+
 `scripts/wasm.sh build` builds the ✔ crates for `wasm32-unknown-unknown`, and `scripts/wasm.sh test`
 runs their WebAssembly tests in Node and the JavaScript tests of the packed bindings
 (`crates/*-js/js/*.test.mjs`), as CI does. `scripts/wasm.sh pack web` (or `bundler`, `nodejs`)
@@ -202,8 +208,11 @@ Releases are built and published by
    git push origin v0.1.0
    ```
 3. The workflow builds macOS (universal), Linux (x86_64 and arm64), and Windows (x86_64) in
-   parallel. It then publishes a GitHub release with the archives, `SHA256SUMS`, and release
-   notes generated from the merged pull requests. Follow its progress in the **Actions** tab.
+   parallel, and the JavaScript packages: it runs the WebAssembly and JavaScript tests, then
+   `scripts/package.py --js` writes one npm-installable `<crate>-<version>.tgz` per package
+   (web, bundler, and Node builds, size-optimized). It then publishes a GitHub release with
+   the archives, the packages, `SHA256SUMS`, and release notes generated from the merged pull
+   requests. Follow its progress in the **Actions** tab.
 
 Notes:
 

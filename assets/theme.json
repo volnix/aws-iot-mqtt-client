@@ -1,11 +1,11 @@
 {
   "metrics": {
-    "card_radius": 10,
-    "control_radius": 7,
-    "card_padding": 18,
+    "card_radius": 18,
+    "control_radius": 11,
+    "card_padding": 20,
     "gap": 14,
-    "shadow_blur": 20,
-    "shadow_offset_y": 6,
+    "shadow_blur": 36,
+    "shadow_offset_y": 12,
     "font_heading": 15.5,
     "font_body": 13.5,
     "font_button": 13.0,
@@ -14,32 +14,32 @@
     "font_title": 28.0
   },
   "light": {
-    "background_top": "#F2F1EE",
-    "background_bottom": "#E5E3DE",
+    "background_top": "#EAF1F8",
+    "background_bottom": "#E9E4F2",
     "orbs": [
       {
         "x": 0.06,
         "y": 0.0,
         "radius": 0.6,
-        "color": "#FCD34D4D"
+        "color": "#FBBF2470"
       },
       {
         "x": 0.95,
         "y": 0.2,
         "radius": 0.55,
-        "color": "#A1A1AA2E"
+        "color": "#7DB4F25C"
       },
       {
         "x": 0.5,
         "y": 1.1,
         "radius": 0.7,
-        "color": "#FDE68A47"
+        "color": "#C4A8F05C"
       }
     ],
-    "glass": "#FFFFFF8F",
+    "glass": "#FFFFFF73",
     "glass_strong": "#FFFFFFE3",
-    "glass_border": "#FFFFFFB8",
-    "shadow": "#1E293B0F",
+    "glass_border": "#FFFFFFD9",
+    "shadow": "#3B4A7A1F",
     "inset": "#1C191709",
     "border_strong": "#1C191721",
     "text": "#1C1B18",
@@ -54,42 +54,42 @@
     "accent_fill": "#F5C542"
   },
   "dark": {
-    "background_top": "#0F0F10",
-    "background_bottom": "#161617",
+    "background_top": "#0B0E17",
+    "background_bottom": "#120E1C",
     "orbs": [
       {
         "x": 0.06,
         "y": 0.0,
         "radius": 0.6,
-        "color": "#F5B7002B"
+        "color": "#F5B70038"
       },
       {
         "x": 0.95,
         "y": 0.2,
         "radius": 0.55,
-        "color": "#A1A1AA1A"
+        "color": "#4F8DF03D"
       },
       {
         "x": 0.5,
         "y": 1.1,
         "radius": 0.7,
-        "color": "#FACC1521"
+        "color": "#9B6BF03D"
       }
     ],
-    "glass": "#FFFFFF0F",
+    "glass": "#FFFFFF17",
     "glass_strong": "#1F1F21E8",
-    "glass_border": "#FFFFFF14",
-    "shadow": "#00000038",
+    "glass_border": "#FFFFFF2E",
+    "shadow": "#00000052",
     "inset": "#FFFFFF0B",
     "border_strong": "#FFFFFF2B",
     "text": "#F2F1EC",
-    "muted": "#B8B6AE",
+    "muted": "#CFCDC5",
     "accent": "#F5C542",
     "accent_hover": "#F8D46E",
     "accent_text": "#1A1605",
-    "ok": "#86D49A",
-    "warn": "#FDA45C",
-    "err": "#FFA3A3",
+    "ok": "#9CE3AE",
+    "warn": "#FFB985",
+    "err": "#FFB8B8",
     "info": "#D9CFB4",
     "accent_fill": "#F5C542"
   }
