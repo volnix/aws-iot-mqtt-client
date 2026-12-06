@@ -27,7 +27,7 @@ default-members = [".", "crates/*"]
 
 [workspace.package]
 # One version for the app and every component crate (scripts/package.py checks it).
-version = "1.5.0"
+version = "2.0.0"
 edition = "2021"
 rust-version = "1.95"
 license = "Apache-2.0"
@@ -144,13 +144,23 @@ tokio = { workspace = true, features = ["test-util", "net", "io-util"] }
 # Drives the UI in tests: finds widgets by label and clicks or types into them.
 egui_kittest = "0.37"
 
-# The WebAssembly packages (scripts/wasm.sh pack): optimized for size. The desktop app keeps
-# the default release profile.
+# The desktop app: fat link-time optimization and one codegen unit remove unused code (the AWS
+# SDK has a lot) and shrink the binary by almost half, at the cost of a slower release build.
+# It stays at opt-level 3 so the UI renders quickly, and keeps `panic = "unwind"` so a panic
+# in a background task doesn't take the app down.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+
+# The WebAssembly packages (scripts/wasm.sh pack): optimized for size.
 [profile.wasm-release]
 inherits = "release"
 opt-level = "z"
 lto = "fat"
 codegen-units = 1
-# Not `strip`: wasm-bindgen reads the target-features section; wasm-opt strips afterwards.
+# Not stripped: wasm-bindgen reads the target-features section; wasm-opt strips afterwards.
+# (Set explicitly because this profile inherits `strip` from `release`.)
 debug = false
+strip = "none"
 panic = "abort"

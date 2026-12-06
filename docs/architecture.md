@@ -138,8 +138,8 @@ and endpoint rules).
 
 ## Example
 
-[`examples/mqtt-test-client`](../examples/mqtt-test-client) is a trimmed-down MQTT test client
-in React and Cloudscape, built only on `iot-aws-js` and `iot-mqtt-js`. Its browser smoke test
+[`examples/mqtt-test-client`](../examples/mqtt-test-client) is a demo, not a finished app: a
+trimmed-down MQTT test client in React and Cloudscape, built only on `iot-aws-js` and `iot-mqtt-js`. Its browser smoke test
 (`npm run test:browser`) runs both packages in headless Chrome against a local fake broker.
 
 ## Next

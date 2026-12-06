@@ -175,7 +175,7 @@ builds the JavaScript packages into `dist/js/`. The tests need `wasm-bindgen-tes
 
 | Path | What it is |
 | --- | --- |
-| `examples/mqtt-test-client` | A trimmed-down MQTT test client in React and Cloudscape on `iot-aws-js` and `iot-mqtt-js`. `npm run dev` serves it on `127.0.0.1`; `npm run test:browser` runs the packages in headless Chrome |
+| `examples/mqtt-test-client` | A demo (not a finished app; see its `AGENTS.md`): a trimmed-down MQTT test client in React and Cloudscape on `iot-aws-js` and `iot-mqtt-js`. Its README covers running it. `npm run dev` serves it on `127.0.0.1`; `npm run test:browser` runs the packages in headless Chrome |
 
 ### The desktop app
 
@@ -208,11 +208,13 @@ Releases are built and published by
    git push origin v0.1.0
    ```
 3. The workflow builds macOS (universal), Linux (x86_64 and arm64), and Windows (x86_64) in
-   parallel, and the JavaScript packages: it runs the WebAssembly and JavaScript tests, then
-   `scripts/package.py --js` writes one npm-installable `<crate>-<version>.tgz` per package
-   (web, bundler, and Node builds, size-optimized). It then publishes a GitHub release with
-   the archives, the packages, `SHA256SUMS`, and release notes generated from the merged pull
-   requests. Follow its progress in the **Actions** tab.
+   parallel, plus the WebAssembly builds. The `js` job runs the WebAssembly and JavaScript
+   tests, then `scripts/package.py --js` writes one npm-installable `<crate>-<version>.tgz`
+   per package (web, bundler, and Node builds, size-optimized). The `web` job tests the demo
+   web app in headless Chrome, then `scripts/package.py --web` zips the built site as
+   `mqtt-test-client-web-<version>.zip`. The workflow then publishes a GitHub release with the
+   archives, the packages, the web app, `SHA256SUMS`, and release notes generated from the
+   merged pull requests. Follow its progress in the **Actions** tab.
 
 Notes:
 

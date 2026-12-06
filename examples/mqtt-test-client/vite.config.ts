@@ -9,6 +9,8 @@ import { defineConfig } from "vite";
 const host = "127.0.0.1";
 
 export default defineConfig({
+  // Relative asset paths, so the built site works from any folder or URL path.
+  base: "./",
   plugins: [react()],
   server: { host, port: 5173, strictPort: true },
   preview: { host, port: 4173, strictPort: true },

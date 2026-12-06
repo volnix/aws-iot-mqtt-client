@@ -84,6 +84,17 @@ python3 scripts/generate_notice.py --check   # only fails if dependencies change
 - **Persisted `Settings`** (in `src/app.rs`) use `#[serde(default)]`. New fields need a
   `Default` value. Never persist certificate or key contents, only paths.
 - **User-visible changes** get a line in `CHANGELOG.md`.
+- **README:** keep it short: what the app is, the main features, how to download it, and where
+  to read more. Long-form detail goes in `docs/guide.md`.
+- **Release size:** `[profile.release]` in `Cargo.toml` (fat LTO, one codegen unit, stripped)
+  and `[profile.wasm-release]` keep builds small. Don't loosen them, and check the size of
+  the binary and the `.wasm` files when adding a dependency or feature. `wasm-release` must
+  keep `strip = "none"`: wasm-bindgen reads a section that stripping removes.
+- **`examples/mqtt-test-client`** is only a demo of the WebAssembly build, not a functional app.
+  Read its `AGENTS.md` before changing it.
+- **Release assets:** the release workflow publishes the macOS, Linux (x86_64, arm64), and
+  Windows archives, the npm tarballs (`--js`), and the demo web app zip (`--web`). A new
+  platform or asset goes in `scripts/package.py` and `.github/workflows/release.yml`.
 - **Versioning:** a release tag must match the `Cargo.toml` version, and `scripts/package.py`
   enforces it.
 

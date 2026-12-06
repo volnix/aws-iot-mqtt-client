@@ -1,7 +1,8 @@
 name: Release
 
 # Publishes downloadable builds for macOS, Linux, and Windows to GitHub Releases, plus the
-# JavaScript (WebAssembly) packages as npm-installable tarballs.
+# WebAssembly builds: the JavaScript packages as npm-installable tarballs, and the demo web
+# app as a zip of static files.
 #
 # To release: set the version in Cargo.toml, update CHANGELOG.md, commit, then push a matching
 # tag, e.g. `git tag v0.1.0 && git push origin v0.1.0`. A tag with a hyphen (v0.2.0-beta.1)
@@ -170,9 +171,60 @@ jobs:
             dist/*.sha256
           if-no-files-found: error
 
+  web:
+    name: Demo web app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+
+      - name: Install wasm-bindgen (the version in Cargo.lock) and binaryen
+        run: |
+          VERSION=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          cargo install wasm-bindgen-cli --locked --version "$VERSION"
+          scripts/install-binaryen.sh >> "$GITHUB_PATH"
+
+      - name: Check the tag matches Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: echo "EXPECT=--expect-version ${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      # No secrets in this job. Builds the site, then runs it in headless Chrome against a
+      # local fake broker before packaging.
+      - name: Test in a browser
+        working-directory: examples/mqtt-test-client
+        env:
+          CHROME_ARGS: --no-sandbox
+          WASM_OPT: require
+        run: |
+          npm ci --no-audit --no-fund
+          npm run test:browser
+
+      - name: Package
+        run: python scripts/package.py --web $EXPECT
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Demo web app
+          path: |
+            dist/mqtt-test-client-web-*.zip
+            dist/mqtt-test-client-web-*.sha256
+          if-no-files-found: error
+
   publish:
     name: Publish release
-    needs: [build, js]
+    needs: [build, js, web]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

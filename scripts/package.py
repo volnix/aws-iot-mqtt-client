@@ -25,6 +25,11 @@ macOS signing (optional; without it the app gets an ad-hoc signature):
   NOTARY_KEY_PATH, NOTARY_KEY_ID, NOTARY_ISSUER_ID
                           App Store Connect API key for notarization (only with an identity)
 
+    python3 scripts/package.py --web              # the demo web app, as a static site
+
+  Web app     mqtt-test-client-web-<version>.zip: the built examples/mqtt-test-client site
+              (plain static files; serve over HTTPS). Needs Node 22+, plus what --js needs.
+
 Standard library only. The release workflow (.github/workflows/release.yml) runs this script,
 so local packages match the published ones.
 """
@@ -54,9 +59,9 @@ def log(message: str) -> None:
     print(f"[package] {message}", flush=True)
 
 
-def run(cmd, env=None) -> None:
+def run(cmd, env=None, cwd=None) -> None:
     log(" ".join(str(c) for c in cmd))
-    subprocess.run(cmd, cwd=ROOT, check=True, env=env)
+    subprocess.run(cmd, cwd=cwd or ROOT, check=True, env=env)
 
 
 def crate_version() -> str:
@@ -362,6 +367,27 @@ def build_js(version: str, dist: Path) -> list:
     return [package_js(crate, version, dist) for crate in js_crates()]
 
 
+def package_web(version: str, dist: Path) -> list:
+    """The demo web app (examples/mqtt-test-client) built into a zip of static files."""
+    example = ROOT / "examples" / "mqtt-test-client"
+    env = dict(os.environ, WASM_OPT="require")
+    npm = "npm.cmd" if sys.platform == "win32" else "npm"
+    run([npm, "ci", "--no-audit", "--no-fund"], env=env, cwd=example)
+    run([npm, "run", "build"], env=env, cwd=example)
+    site = example / "dist"
+    if not (site / "index.html").is_file():
+        sys.exit(f"Build finished but {site / 'index.html'} is missing")
+    name = f"mqtt-test-client-web-{version}"
+    archive = dist / f"{name}.zip"
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+        for path in sorted(site.rglob("*")):
+            if path.is_file():
+                z.write(path, f"{name}/{path.relative_to(site).as_posix()}")
+        for doc in ["LICENSE", "NOTICE"]:
+            z.write(ROOT / doc, f"{name}/{doc}")
+    return [archive]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--target", help="Rust target triple (default: this machine)")
@@ -380,6 +406,11 @@ def main() -> int:
         "--js",
         action="store_true",
         help="build the JavaScript (WebAssembly) packages instead of the desktop app",
+    )
+    parser.add_argument(
+        "--web",
+        action="store_true",
+        help="build the demo web app (examples/mqtt-test-client) as a zip of static files",
     )
     parser.add_argument(
         "--expect-version",
@@ -402,6 +433,8 @@ def main() -> int:
 
     if args.js:
         archives = build_js(version, dist)
+    elif args.web:
+        archives = package_web(version, dist)
     elif args.macos_universal:
         if sys.platform != "darwin":
             sys.exit("--macos-universal needs macOS (it uses lipo)")
