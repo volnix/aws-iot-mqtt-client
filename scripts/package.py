@@ -14,16 +14,29 @@ Output goes to dist/:
   Windows  aws-iot-mqtt-client-<version>-windows-<arch>.zip
 Each archive includes LICENSE, NOTICE, and README.md, and gets a matching .sha256 file.
 
+    python3 scripts/package.py --js               # the JavaScript (WebAssembly) packages
+
+  JavaScript  <crate>-<version>.tgz for each crates/*-js package: an npm package (install with
+              `npm install ./<file>.tgz`) with web/, bundler/, and nodejs/ builds and their .d.ts.
+              Needs the wasm32-unknown-unknown target, wasm-bindgen-cli, and binaryen's wasm-opt.
+
 macOS signing (optional; without it the app gets an ad-hoc signature):
   MACOS_SIGNING_IDENTITY  e.g. "Developer ID Application: Your Name (TEAMID)", in a keychain
   NOTARY_KEY_PATH, NOTARY_KEY_ID, NOTARY_ISSUER_ID
                           App Store Connect API key for notarization (only with an identity)
+
+    python3 scripts/package.py --web              # the demo web app, as a static site
+
+  Web app     mqtt-test-client-web-<version>.zip: the built examples/mqtt-test-client site
+              (plain static files; serve over HTTPS). Needs Node 22+, plus what --js needs.
 
 Standard library only. The release workflow (.github/workflows/release.yml) runs this script,
 so local packages match the published ones.
 """
 import argparse
 import hashlib
+import io
+import json
 import os
 import re
 import shutil
@@ -46,14 +59,15 @@ def log(message: str) -> None:
     print(f"[package] {message}", flush=True)
 
 
-def run(cmd, env=None) -> None:
+def run(cmd, env=None, cwd=None) -> None:
     log(" ".join(str(c) for c in cmd))
-    subprocess.run(cmd, cwd=ROOT, check=True, env=env)
+    subprocess.run(cmd, cwd=cwd or ROOT, check=True, env=env)
 
 
 def crate_version() -> str:
+    # The app and its component crates share [workspace.package]'s version.
     text = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
-    package = text.split("[package]", 1)[1].split("\n[", 1)[0]
+    package = text.split("[workspace.package]", 1)[1].split("\n[", 1)[0]
     match = re.search(r'^version\s*=\s*"([^"]+)"', package, re.M)
     if not match:
         sys.exit("Couldn't find the package version in Cargo.toml")
@@ -276,6 +290,104 @@ def zip_dir(directory: Path, archive: Path) -> None:
             z.write(path, path.relative_to(directory))
 
 
+def js_crates() -> list:
+    """The JavaScript binding crates, from scripts/wasm.sh (one list for both scripts)."""
+    text = (ROOT / "scripts" / "wasm.sh").read_text(encoding="utf-8")
+    match = re.search(r'^JS_CRATES="([^"]+)"', text, re.M)
+    if not match:
+        sys.exit("Couldn't find JS_CRATES in scripts/wasm.sh")
+    return match.group(1).split()
+
+
+def crate_description(crate: str) -> str:
+    text = (ROOT / "crates" / crate / "Cargo.toml").read_text(encoding="utf-8")
+    match = re.search(r'^description\s*=\s*"([^"]+)"', text, re.M)
+    return match.group(1) if match else crate
+
+
+JS_TARGETS = ["web", "bundler", "nodejs"]
+
+
+def package_js(crate: str, version: str, dist: Path) -> Path:
+    """An npm package tarball (`package/` at the root, as `npm pack` writes)."""
+    lib = crate.replace("-", "_")
+    manifest = {
+        "name": crate,
+        "version": version,
+        "description": crate_description(crate),
+        "license": "Apache-2.0",
+        "repository": "https://github.com/volnix/aws-iot-mqtt-client",
+        # Bundlers (Vite, webpack) and Node pick the right build; browsers without a bundler
+        # import web/ and call its default export (init) first.
+        "main": f"nodejs/{lib}.js",
+        "module": f"bundler/{lib}.js",
+        "types": f"bundler/{lib}.d.ts",
+        "exports": {
+            ".": {
+                "types": f"./bundler/{lib}.d.ts",
+                "node": f"./nodejs/{lib}.js",
+                "default": f"./bundler/{lib}.js",
+            },
+            "./web": {"types": f"./web/{lib}.d.ts", "default": f"./web/{lib}.js"},
+        },
+        "sideEffects": [f"./bundler/{lib}.js", f"./bundler/{lib}_bg.js"],
+        "files": JS_TARGETS + ["LICENSE", "NOTICE", "README.md"],
+    }
+    readme = (
+        f"# {crate}\n\n{crate_description(crate)}\n\n"
+        "Built from the Rust crates in https://github.com/volnix/aws-iot-mqtt-client "
+        "(see docs/architecture.md there).\n\n"
+        "- `import ... from \"" + crate + "\"`: bundlers and Node.\n"
+        "- `import init, { ... } from \"" + crate + "/web\"`: browsers without a bundler; "
+        "`await init()` first.\n"
+    )
+    archive = dist / f"{crate}-{version}.tgz"
+    with tarfile.open(archive, "w:gz") as tar:
+        def add_bytes(name: str, data: bytes) -> None:
+            info = tarfile.TarInfo(f"package/{name}")
+            info.size = len(data)
+            info.mode = 0o644
+            tar.addfile(info, io.BytesIO(data))
+
+        add_bytes("package.json", (json.dumps(manifest, indent=2) + "\n").encode())
+        add_bytes("README.md", readme.encode())
+        for doc in ["LICENSE", "NOTICE"]:
+            tar.add(ROOT / doc, arcname=f"package/{doc}")
+        for target in JS_TARGETS:
+            built = ROOT / "dist" / "js" / crate / target
+            for path in sorted(built.iterdir()):
+                tar.add(path, arcname=f"package/{target}/{path.name}")
+    return archive
+
+
+def build_js(version: str, dist: Path) -> list:
+    env = dict(os.environ, WASM_OPT="require")
+    for target in JS_TARGETS:
+        run([str(ROOT / "scripts" / "wasm.sh"), "pack", target], env=env)
+    return [package_js(crate, version, dist) for crate in js_crates()]
+
+
+def package_web(version: str, dist: Path) -> list:
+    """The demo web app (examples/mqtt-test-client) built into a zip of static files."""
+    example = ROOT / "examples" / "mqtt-test-client"
+    env = dict(os.environ, WASM_OPT="require")
+    npm = "npm.cmd" if sys.platform == "win32" else "npm"
+    run([npm, "ci", "--no-audit", "--no-fund"], env=env, cwd=example)
+    run([npm, "run", "build"], env=env, cwd=example)
+    site = example / "dist"
+    if not (site / "index.html").is_file():
+        sys.exit(f"Build finished but {site / 'index.html'} is missing")
+    name = f"mqtt-test-client-web-{version}"
+    archive = dist / f"{name}.zip"
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+        for path in sorted(site.rglob("*")):
+            if path.is_file():
+                z.write(path, f"{name}/{path.relative_to(site).as_posix()}")
+        for doc in ["LICENSE", "NOTICE"]:
+            z.write(ROOT / doc, f"{name}/{doc}")
+    return [archive]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--target", help="Rust target triple (default: this machine)")
@@ -289,6 +401,16 @@ def main() -> int:
         "--skip-build",
         action="store_true",
         help="package binaries already built by a previous run (used to sign without compiling)",
+    )
+    parser.add_argument(
+        "--js",
+        action="store_true",
+        help="build the JavaScript (WebAssembly) packages instead of the desktop app",
+    )
+    parser.add_argument(
+        "--web",
+        action="store_true",
+        help="build the demo web app (examples/mqtt-test-client) as a zip of static files",
     )
     parser.add_argument(
         "--expect-version",
@@ -309,7 +431,11 @@ def main() -> int:
         shutil.rmtree(stage)
     dist.mkdir(parents=True, exist_ok=True)
 
-    if args.macos_universal:
+    if args.js:
+        archives = build_js(version, dist)
+    elif args.web:
+        archives = package_web(version, dist)
+    elif args.macos_universal:
         if sys.platform != "darwin":
             sys.exit("--macos-universal needs macOS (it uses lipo)")
         slices = [

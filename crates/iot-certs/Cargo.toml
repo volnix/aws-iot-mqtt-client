@@ -1,0 +1,25 @@
+# Copyright 2026 Nick Volgas
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "iot-certs"
+description = "Reads X.509 certificates and private keys (PEM) and computes AWS IoT certificate IDs. No I/O beyond an optional file read."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+iot-core.workspace = true
+rustls-pki-types.workspace = true
+sha2.workspace = true
+x509-parser.workspace = true
+
+
+[dev-dependencies]
+
+[lints]
+workspace = true

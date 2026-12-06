@@ -6,14 +6,18 @@ releasing.
 
 ## Before you finish any change
 
-Run what CI runs. All four must pass:
+Run what CI runs. All six must pass:
 
 ```sh
-cargo fmt --check
+cargo fmt --all --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
+scripts/wasm.sh build                        # components build for the browser
+scripts/wasm.sh test                         # WebAssembly tests in Node (see DEVELOPMENT.md)
 python3 scripts/generate_notice.py --check   # only fails if dependencies changed
 ```
+
+`cargo test` and `cargo clippy` cover every crate in the workspace (`default-members`).
 
 - To see a UI change in a running app, use `python3 scripts/dev.py`. It rebuilds and relaunches
   on save, and `assets/theme.json` edits apply live without a rebuild.
@@ -21,6 +25,32 @@ python3 scripts/generate_notice.py --check   # only fails if dependencies change
   right, and rely on the headless render test (below).
 
 ## Project rules
+
+- **Workspace:** the app is the root package; its logic lives in component crates under
+  `crates/` (see [docs/architecture.md](docs/architecture.md)).
+  - Keep logic in the components and UI in the app. A component must not depend on egui,
+    the app, or a specific host.
+  - Every crate except `iot-mqtt` must build for `wasm32-unknown-unknown`: run
+    `scripts/wasm.sh build`. In those crates, don't use `std::time::Instant` or
+    `SystemTime::now()` (they panic in a browser); take the time as a parameter or use
+    `web-time`. Don't enable `jiff/js` or `getrandom/wasm_js` in a library; binaries do that.
+  - Shared dependency versions go in the root `[workspace.dependencies]`.
+  - Test helpers that other crates need go behind a `test-support` feature, enabled from
+    `[dev-dependencies]`.
+  - Native-only dependencies and features (tokio runtimes, `aws-config`, the SDK's
+    `default-https-client`) go in `[target.'cfg(not(target_family = "wasm"))'.dependencies]`.
+  - JavaScript packages ship from the `wasm-release` profile plus `wasm-opt`
+    (`scripts/wasm.sh pack`, `scripts/package.py --js`); watch their size. `jiff`'s bundled
+    time-zone database is off except for the Windows desktop app; don't turn it back on for
+    WebAssembly.
+  - JavaScript bindings live in `crates/<component>-js`. Derive `tsify::Tsify` on exported
+    types behind the component's `ts` feature, and take and return `tsify::Ts<T>` (never the
+    deprecated `into_wasm_abi`/`from_wasm_abi`, which leak memory on bad input). Add tests in
+    `tests/` (Rust, `wasm-bindgen-test`) and `js/*.test.mjs` (JavaScript), and add the crate to
+    `scripts/wasm.sh`.
+  - A component never reads credentials itself in a browser: the consumer passes them in
+    (`iot_aws::browser::sdk_config`). Keep that path generic; don't add code for a specific
+    host page.
 
 - **Public repo:** never add internal hostnames, account IDs, credentials, personal paths, or
   internal tool names. Use `123456789012` as the example account ID.
@@ -39,20 +69,32 @@ python3 scripts/generate_notice.py --check   # only fails if dependencies change
   the vulnerable code isn't reachable, and record why in its `reason`.
 - **Time:** use `jiff` (`ZonedDateTime`, `strftime`). `chrono` was removed as unmaintained.
 - **AWS calls:**
-  - Every call goes through `Session::call` in `src/aws.rs`, which handles the timeout,
+  - Every call goes through `Session::call` in `crates/iot-aws/src/session.rs`, which handles the timeout,
     request/response logging, and request IDs.
   - Never put secrets, PEMs, or private keys in its request string or summary closure.
-- **Shadows** are read and updated over MQTT as the device (`src/shadow.rs`), never through
+- **Shadows** are read and updated over MQTT as the device (`crates/iot-shadow`), never through
   the `UpdateThingShadow`/`DeleteThingShadow` APIs. The only shadow API call is the read-only
   `ListNamedShadowsForThing`. The app doesn't delete shadows.
-- **Writes to AWS** exist only in `src/provision.rs`, each behind the user's confirmation in
+- **Writes to AWS** exist only in `crates/iot-aws/src/provision.rs`, each behind the user's confirmation in
   a dialog: the Create certificate dialog, and the simulator's Create policy dialog
-  (`Session::create_policy`). Don't add others. Never delete or roll back AWS resources.
+  (`Session::create_policy`). `iot-aws-js` exposes the same two writes and documents that the
+  caller must confirm first. Don't add others. Never delete or roll back AWS resources.
 - **Public IP lookup** (`src/public_ip.rs`) is the only non-AWS-API request. It runs only when
   the user clicks "Use my public IP".
 - **Persisted `Settings`** (in `src/app.rs`) use `#[serde(default)]`. New fields need a
   `Default` value. Never persist certificate or key contents, only paths.
 - **User-visible changes** get a line in `CHANGELOG.md`.
+- **README:** keep it short: what the app is, the main features, how to download it, and where
+  to read more. Long-form detail goes in `docs/guide.md`.
+- **Release size:** `[profile.release]` in `Cargo.toml` (fat LTO, one codegen unit, stripped)
+  and `[profile.wasm-release]` keep builds small. Don't loosen them, and check the size of
+  the binary and the `.wasm` files when adding a dependency or feature. `wasm-release` must
+  keep `strip = "none"`: wasm-bindgen reads a section that stripping removes.
+- **`examples/mqtt-test-client`** is only a demo of the WebAssembly build, not a functional app.
+  Read its `AGENTS.md` before changing it.
+- **Release assets:** the release workflow publishes the macOS, Linux (x86_64, arm64), and
+  Windows archives, the npm tarballs (`--js`), and the demo web app zip (`--web`). A new
+  platform or asset goes in `scripts/package.py` and `.github/workflows/release.yml`.
 - **Versioning:** a release tag must match the `Cargo.toml` version, and `scripts/package.py`
   enforces it.
 
@@ -116,16 +158,22 @@ python3 scripts/generate_notice.py --check   # only fails if dependencies change
   - Widgets scrolled out of a `ScrollArea` still report a rect. Call `node.scroll_to_me()`
     and step before clicking them.
   - A modal needs a few `run_steps` after opening before its contents are in the tree.
-- **MQTT protocol versions:** `src/mqtt.rs` has separate MQTT 3.1.1 (`rumqttc`) and MQTT 5
-  (`rumqttc::v5`) drivers. Their `QoS`, `Packet`, and error types are distinct. Change both,
-  and keep `unreachable_endpoint_reports_error` covering both.
-- **Connection kits (`src/kit.rs`):**
+- **One MQTT client:** the protocol is `crates/iot-mqtt-core` (no I/O, on `mqtt5-protocol`),
+  for both MQTT 3.1.1 and 5. `crates/iot-mqtt` is the desktop's transport for it (tokio, TCP,
+  mutual TLS); `crates/iot-mqtt-js` is the browser's (WebSocket or any transport).
+  - Protocol changes go in `iot-mqtt-core`, with tests for both versions there; transports
+    only move bytes, run timers, and classify connection errors.
+  - The app reads some packet log details (for example "Success" in a SUBACK, and `pkid=`);
+    `iot-mqtt-core`'s tests pin that wording.
+  - AWS IoT Core supports QoS 0 and 1 only.
+  - Keep `unreachable_endpoint_reports_error` (iot-mqtt) covering both versions.
+- **Connection kits (`crates/iot-kit`):**
   - `kit::tests` compiles the C kit against stand-ins for coreMQTT v2 and v5, and checks the
     Python kits with `py_compile`. They skip if `cc` or Python is missing.
   - After changing the C kit, also compile it against the real coreMQTT headers (main is v5,
     tag `v2.3.1` is v2), with `-DMQTT_DO_NOT_USE_CUSTOM_CONFIG` and the `source/include` and
     `source/interface` folders on the include path. The stand-ins can drift from the real API.
-- **Policy simulator (`src/policy_sim.rs`):**
+- **Policy simulator (`crates/iot-policy`):**
   - Its semantics follow the AWS IoT policy docs, and many tests mirror AWS doc examples.
     Don't change evaluation rules without citing the docs.
   - A variable with no value means the statement doesn't match.

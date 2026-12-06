@@ -1,0 +1,33 @@
+# Copyright 2026 Nick Volgas
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "iot-core"
+description = "Shared model for the AWS IoT components: errors, validation, the MQTT model, packet logs, and traces. No I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_bytes.workspace = true
+# Feature "ts": TypeScript types for the JavaScript bindings.
+tsify = { workspace = true, optional = true }
+wasm-bindgen = { workspace = true, optional = true }
+
+
+[features]
+ts = ["dep:tsify", "dep:wasm-bindgen"]
+
+[dev-dependencies]
+proptest.workspace = true
+rustls-pki-types.workspace = true
+
+[lints]
+workspace = true

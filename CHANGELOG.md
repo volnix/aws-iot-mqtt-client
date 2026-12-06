@@ -5,6 +5,46 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [2.0.0] - 2026-12-05
+
+The app's logic is now reusable Rust crates that also build for WebAssembly, with a new look and
+smaller builds.
+
+### Added
+
+- **Reusable components.** The app's logic is now a set of Rust crates under `crates/`, so
+  other front ends can use it. Every component except the native MQTT transport also builds
+  for WebAssembly (`wasm32-unknown-unknown`). See `docs/architecture.md`.
+- **JavaScript and TypeScript packages** (`scripts/wasm.sh pack`) for the policy simulator,
+  connection kits, Device Shadows, AWS IoT calls with credentials the host supplies, and an
+  MQTT client over WebSockets (SigV4-presigned) or any transport.
+- **JavaScript packages in each release:** npm-installable `<crate>-<version>.tgz` files
+  (web, bundler, and Node builds) attached to the GitHub release. Size-optimized: about half
+  the size of a plain release build (the AWS package is about 640 KB gzipped).
+- **Example web app** (`examples/mqtt-test-client`): a trimmed-down MQTT test client in React
+  and Cloudscape, built only on the WebAssembly packages, with a headless Chrome smoke test.
+  It's a demo of the WebAssembly build, not a finished app. It has its own README and
+  `AGENTS.md`.
+- **Demo web app in each release:** `mqtt-test-client-web-<version>.zip`, the built static
+  site (`scripts/package.py --web`), tested in headless Chrome before it's published.
+- A shorter README, with the long-form details moved to `docs/guide.md`.
+
+### Changed
+
+- **Glassier look.** Rounder cards, clearer frosted glass with a bright top edge, deeper
+  shadows, and cooler blue and violet light behind the glass.
+- The desktop app's MQTT connection runs on the same MQTT client the browser packages use
+  (`iot-mqtt-core`), over TCP and mutual TLS. `rumqttc` is no longer used, which removes an
+  old TLS certificate library with known advisories.
+- Connecting with a certificate on port 443 sends the `x-amzn-mqtt-ca` ALPN that AWS IoT Core
+  requires there.
+- NOTICE lists only the crates release builds link, not test-only ones.
+- **Smaller desktop builds.** Release builds use fat link-time optimization, one codegen unit,
+  and stripped symbols (macOS binary: 29 MB to 16 MB).
+- The example web app's built site uses relative paths, so it works from any folder.
+
 ## [1.5.0] - 2026-12-03
 
 A policy simulator that fills in the connection context from your account and creates the

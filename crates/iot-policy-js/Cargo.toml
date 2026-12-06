@@ -1,0 +1,29 @@
+# Copyright 2026 Nick Volgas
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "iot-policy-js"
+description = "JavaScript and TypeScript bindings (WebAssembly) for the iot-policy simulator and policy templates."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+iot-policy = { workspace = true, features = ["ts"] }
+serde.workspace = true
+tsify.workspace = true
+wasm-bindgen.workspace = true
+
+[target.'cfg(target_family = "wasm")'.dev-dependencies]
+js-sys.workspace = true
+wasm-bindgen-test.workspace = true
+
+[lints]
+workspace = true

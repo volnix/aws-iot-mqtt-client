@@ -1,68 +1,166 @@
 [package]
 name = "aws-iot-mqtt-client"
-version = "1.5.0"
-edition = "2021"
-rust-version = "1.95"
 description = "Cross-platform desktop MQTT 3.1.1/5 client for AWS IoT Core"
-authors = ["Nick Volgas"]
-license = "Apache-2.0"
-repository = "https://github.com/volnix/aws-iot-mqtt-client"
 readme = "README.md"
 keywords = ["aws", "iot", "mqtt", "desktop"]
 categories = ["gui", "network-programming"]
 publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
 
 [[bin]]
 name = "aws-iot-mqtt-client"
 path = "src/main.rs"
 
-[dependencies]
-# The AWS SDK crates' default "rustls" feature pulls in a legacy HTTPS stack (rustls 0.21, hyper
-# 0.14) with known advisories; "default-https-client" is the current rustls 0.23 client.
-eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "persistence", "accesskit", "clipboard"] }
-egui = { version = "0.37", features = ["monochrome_emoji_fonts"] }
+# The desktop app is the root package. Its logic lives in the component crates under crates/,
+# which build for native targets and (except iot-mqtt) for wasm32-unknown-unknown. See
+# docs/architecture.md.
+[workspace]
+resolver = "2"
+members = [".", "crates/*"]
+# Plain `cargo test`, `cargo clippy`, and `cargo build` cover every crate, not just the app.
+default-members = [".", "crates/*"]
+
+[workspace.package]
+# One version for the app and every component crate (scripts/package.py checks it).
+version = "2.0.0"
+edition = "2021"
+rust-version = "1.95"
+license = "Apache-2.0"
+authors = ["Nick Volgas"]
+repository = "https://github.com/volnix/aws-iot-mqtt-client"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.dependencies]
+# Component crates.
+iot-core = { path = "crates/iot-core" }
+iot-certs = { path = "crates/iot-certs" }
+iot-policy = { path = "crates/iot-policy" }
+iot-shadow = { path = "crates/iot-shadow" }
+iot-kit = { path = "crates/iot-kit" }
+iot-aws = { path = "crates/iot-aws" }
+iot-mqtt = { path = "crates/iot-mqtt" }
+iot-mqtt-core = { path = "crates/iot-mqtt-core" }
+
+# AWS SDK crates with no default features, so they also build for the browser. Native builds
+# add "default-https-client" and "rt-tokio" (crates/iot-aws/Cargo.toml). Don't use the SDK's
+# default "rustls" feature: it pulls in a legacy HTTPS stack (rustls 0.21, hyper 0.14) with
+# known advisories; "default-https-client" is the current rustls 0.23 client.
 aws-config = { version = "1.13", features = ["behavior-version-latest"] }
-aws-sdk-iot = { version = "1.135", default-features = false, features = ["default-https-client", "rt-tokio", "behavior-version-latest"] }
-aws-sdk-sts = { version = "1.124", default-features = false, features = ["default-https-client", "rt-tokio", "behavior-version-latest"] }
-aws-sdk-iotdataplane = { version = "1.121", default-features = false, features = ["default-https-client", "rt-tokio", "behavior-version-latest"] }
+aws-sdk-iot = { version = "1.135", default-features = false, features = ["behavior-version-latest"] }
+aws-sdk-sts = { version = "1.124", default-features = false, features = ["behavior-version-latest"] }
+aws-sdk-iotdataplane = { version = "1.121", default-features = false, features = ["behavior-version-latest"] }
+aws-types = "1"
+aws-smithy-async = "1"
+aws-sigv4 = "1"
+aws-smithy-runtime-api = { version = "1", features = ["client", "http-1x"] }
 # Distinguishes "no credentials" from other credential failures.
 aws-credential-types = "1"
-rumqttc = { version = "0.25", default-features = false, features = ["use-rustls"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+aws-smithy-http-client = { version = "1", default-features = false, features = ["test-util"] }
+aws-smithy-types = "1"
+http = "1"
+tokio = "1"
+tokio-rustls = { version = "0.26", default-features = false }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-pki-types = { version = "1", features = ["std"] }
 webpki-roots = "1"
 sha2 = "0.11"
 x509-parser = "0.18"
-rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-thiserror = "2"
-jiff = "1"
+# Without jiff's bundled time-zone database (on by default for WebAssembly and Windows): the
+# JavaScript packages hand out UTC timestamps, and the desktop app turns it back on for Windows
+# below. macOS and Linux read the system's zoneinfo.
+jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tz-fat", "tzdb-zoneinfo", "tzdb-concatenated", "perf-inline"] }
+# std::time::Instant panics on wasm32-unknown-unknown; this is the same type natively.
+web-time = "1"
+# Browser support (wasm32 only): fetch, timers, and JS interop.
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = "0.3"
+send_wrapper = { version = "0.6", features = ["futures"] }
+wasm-bindgen-test = "0.3"
+# TypeScript types and JS values for the *-js binding crates.
+tsify = { version = "0.5", default-features = false, features = ["js"] }
+serde-wasm-bindgen = "0.6"
+serde_bytes = "0.11"
+# The AWS SDK logs through `tracing`; nothing collects it in a browser, so iot-aws-js compiles
+# those calls out of release builds.
+tracing = { version = "0.1", default-features = false, features = ["release_max_level_off"] }
+# MQTT 3.1.1 and 5 packet encoding and decoding, with no I/O (iot-mqtt-core).
+mqtt5-protocol = { version = "0.17", default-features = false, features = ["std"] }
+bytes = "1"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+proptest = "1"
+tempfile = "3"
+
+[dependencies]
+iot-core.workspace = true
+iot-certs.workspace = true
+iot-policy.workspace = true
+iot-shadow.workspace = true
+iot-kit.workspace = true
+iot-aws.workspace = true
+iot-mqtt.workspace = true
+eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "persistence", "accesskit", "clipboard"] }
+egui = { version = "0.37", features = ["monochrome_emoji_fonts"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync"] }
+rustls.workspace = true
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+serde.workspace = true
+serde_json.workspace = true
+jiff.workspace = true
 
 # Blurs what's behind the transparent window (macOS vibrancy, Windows 11 Mica).
 window-vibrancy = "0.8"
 raw-window-handle = "0.6"
+
+# Windows has no zoneinfo, so local times need jiff's bundled time-zone database.
+[target.'cfg(windows)'.dependencies]
+jiff = { workspace = true, features = ["tzdb-bundle-platform"] }
 
 # macOS: finds the window's frame view, so the blur goes behind the app (see app.rs).
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 
 # Embeds the icon in the Windows .exe (build.rs). Only built on Windows.
-
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
 
 [dev-dependencies]
-rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
-proptest = "1"
-tempfile = "3"
-# Offline fakes for AWS SDK calls in tests (no network, no credentials).
-aws-smithy-http-client = { version = "1", default-features = false, features = ["test-util"] }
-aws-smithy-types = "1"
-aws-credential-types = { version = "1", features = ["test-util"] }
-http = "1"
-tokio = { version = "1", features = ["test-util", "net", "io-util"] }
-# Local TLS endpoint for the fake MQTT broker in tests.
-tokio-rustls = { version = "0.26", default-features = false }
+iot-aws = { workspace = true, features = ["test-support"] }
+iot-mqtt = { workspace = true, features = ["test-support"] }
+aws-config.workspace = true
+rcgen.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util", "net", "io-util"] }
 # Drives the UI in tests: finds widgets by label and clicks or types into them.
 egui_kittest = "0.37"
+
+# The desktop app: fat link-time optimization and one codegen unit remove unused code (the AWS
+# SDK has a lot) and shrink the binary by almost half, at the cost of a slower release build.
+# It stays at opt-level 3 so the UI renders quickly, and keeps `panic = "unwind"` so a panic
+# in a background task doesn't take the app down.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+
+# The WebAssembly packages (scripts/wasm.sh pack): optimized for size.
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+# Not stripped: wasm-bindgen reads the target-features section; wasm-opt strips afterwards.
+# (Set explicitly because this profile inherits `strip` from `release`.)
+debug = false
+strip = "none"
+panic = "abort"

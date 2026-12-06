@@ -1,0 +1,33 @@
+# Copyright 2026 Nick Volgas
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "iot-shadow-js"
+description = "JavaScript and TypeScript bindings (WebAssembly) for iot-shadow: Device Shadow topics, documents, request tracking, and form fields."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+iot-shadow = { workspace = true, features = ["ts"] }
+serde_json.workspace = true
+serde_bytes.workspace = true
+serde-wasm-bindgen.workspace = true
+web-time.workspace = true
+serde.workspace = true
+tsify.workspace = true
+wasm-bindgen.workspace = true
+
+[target.'cfg(target_family = "wasm")'.dev-dependencies]
+js-sys.workspace = true
+wasm-bindgen-test.workspace = true
+
+[lints]
+workspace = true

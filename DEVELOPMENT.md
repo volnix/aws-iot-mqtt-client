@@ -120,7 +120,8 @@ Until the secret exists, the upload step is skipped without failing CI. To see c
 `cargo install cargo-llvm-cov`, then `cargo llvm-cov --open`.
 
 The tests run offline. AWS calls go to an in-process fake of the AWS endpoints, and MQTT
-connections go to a small TLS test broker on `127.0.0.1`, both in `src/test_support.rs`. UI
+connections go to a small TLS test broker on `127.0.0.1` (`iot_aws::test_support` and
+`iot_mqtt::broker`, behind each crate's `test-support` feature). UI
 tests in `src/app/ui_tests.rs` drive the real window with
 [`egui_kittest`](https://crates.io/crates/egui_kittest), clicking widgets by their accessible
 labels.
@@ -136,35 +137,64 @@ pitfalls.
 
 ## Project layout
 
+The repository is a Cargo workspace. The desktop app is the root package; everything it does
+that isn't UI lives in component crates under `crates/`, so other front ends can reuse them.
+See [docs/architecture.md](docs/architecture.md) for the design and the WebAssembly support.
+
+### Component crates
+
+| Crate | Responsibility | WebAssembly |
+| --- | --- | --- |
+| `crates/iot-core` | Categorized errors, input validation, the MQTT model (versions, state, Last Will, events), packet log and payload formatting, trace export, Amazon root CAs, platform directories | ✔ |
+| `crates/iot-certs` | PEM certificate and key parsing, certificate ID (SHA-256 of the DER) | ✔ |
+| `crates/iot-policy` | `sim`: offline policy evaluation for MQTT operations. `inputs`: the simulator's editable inputs, their connection context, and evaluation. `templates`: best-practice policies, ARN scopes, policy name and document checks | ✔ |
+| `crates/iot-shadow` | Device Shadow topics, payloads, response handling, and delta; the shadow form editor's typed fields | ✔ |
+| `crates/iot-kit` | Connection kits (C for coreMQTT v5 and v2, Python, MicroPython) and `mosquitto_pub`/`mosquitto_sub` commands | ✔ |
+| `crates/iot-aws` | Credential resolution, logged IoT/STS/data-plane calls, endpoint discovery, SigV4-presigned MQTT-over-WebSocket URLs, certificate provisioning into a `CredentialStore` (files or memory). Natively: AWS profiles and the default chain. `browser` (wasm32): a `fetch` HTTP client, clock, and timers, with credentials from the host. `test_support` (feature `test-support`): fake AWS endpoints | ✔ |
+| `crates/iot-policy-js` | JavaScript/TypeScript bindings for `iot-policy` (`wasm-bindgen`, TypeScript types from `tsify`). `scripts/wasm.sh pack` builds the package into `dist/js/` | wasm only |
+| `crates/iot-kit-js` | JavaScript/TypeScript bindings for `iot-kit`: connection kits (file contents as `Uint8Array`) and mosquitto commands | wasm only |
+| `crates/iot-shadow-js` | JavaScript/TypeScript bindings for `iot-shadow`: topics, update payloads, delta, form fields, and a `ShadowTracker` for responses the caller receives | wasm only |
+| `crates/iot-aws-js` | JavaScript/TypeScript bindings for `iot-aws`: an `AwsSession` opened with host credentials, for Things, endpoints, named shadows, policies, and provisioning (keys returned, not stored) | wasm only |
+| `crates/iot-mqtt-core` | A transport-independent MQTT 3.1.1/5 client (bytes and time in, bytes and the shared `MqttEvent`s out), on `mqtt5-protocol`. Tested against the TLS test broker | ✔ |
+| `crates/iot-mqtt-js` | JavaScript/TypeScript bindings for `iot-mqtt-core`: `MqttSession` over any transport, and `connectWebSocket` | wasm only |
+| `crates/iot-mqtt` | The desktop's MQTT transport: `iot-mqtt-core` over tokio TCP and mutual TLS (rustls), with the `x-amzn-mqtt-ca` ALPN on port 443. `broker` (feature `test-support`): a TLS test broker | native only |
+
+The JavaScript packages are built with the `wasm-release` Cargo profile (optimized for size,
+with link-time optimization) and then shrunk with binaryen's `wasm-opt`: install binaryen with
+your package manager (`brew install binaryen`) or `scripts/install-binaryen.sh`. Without it,
+`scripts/wasm.sh pack` warns and skips that step; CI and releases set `WASM_OPT=require`. To
+build the release packages locally: `python3 scripts/package.py --js`.
+
+`scripts/wasm.sh build` builds the ✔ crates for `wasm32-unknown-unknown`, and `scripts/wasm.sh test`
+runs their WebAssembly tests in Node and the JavaScript tests of the packed bindings
+(`crates/*-js/js/*.test.mjs`), as CI does. `scripts/wasm.sh pack web` (or `bundler`, `nodejs`)
+builds the JavaScript packages into `dist/js/`. The tests need `wasm-bindgen-test-runner` at the
+`wasm-bindgen` version in `Cargo.lock`: `cargo install wasm-bindgen-cli --locked --version <version>`.
+
+### Examples
+
+| Path | What it is |
+| --- | --- |
+| `examples/mqtt-test-client` | A demo (not a finished app; see its `AGENTS.md`): a trimmed-down MQTT test client in React and Cloudscape on `iot-aws-js` and `iot-mqtt-js`. Its README covers running it. `npm run dev` serves it on `127.0.0.1`; `npm run test:browser` runs the packages in headless Chrome |
+
+### The desktop app
+
 | Path | Responsibility |
 | --- | --- |
+| `src/lib.rs` | Re-exports the component crates under the module names the app uses (`crate::mqtt`, `crate::policy_sim`, ...) |
 | `src/app.rs` | egui UI; background work runs on a tokio runtime and reports back over a channel |
 | `src/app/settings_view.rs` | The Settings view: AWS profile, certificate folder, appearance, logging |
 | `src/app/simulator.rs` | The Policy simulator tab |
 | `src/app/shadows.rs` | The Shadows tab: loads the connected Thing's shadows and sends updates |
-| `src/trace_export.rs` | Exports the MQTT log as a JSON or text trace |
-| `src/kit.rs` | Connection kits: C (coreMQTT v5 and v2), Python (paho-mqtt), and MicroPython (umqtt.simple) code and READMEs |
 | `src/app/kit_view.rs` | The Connection kit view |
-| `src/cli_export.rs` | `mosquitto_pub`/`mosquitto_sub` commands for a publish or subscribe, quoted for POSIX shells or PowerShell |
 | `src/app/cli_dialog.rs` | The "Copy as mosquitto_pub/sub" dialog |
-| `src/shadow.rs` | Device Shadow topics, payloads, response handling, and delta (no UI or network) |
-| `src/shadow_fields.rs` | The shadow form editor's typed fields: conversion to and from JSON, and validation |
-| `src/policy_sim.rs` | Offline policy evaluation for MQTT operations (no UI or AWS dependencies) |
 | `src/public_ip.rs` | The simulator's "Use my public IP" lookup (one HTTPS GET to checkip.amazonaws.com) |
-| `src/aws.rs` | Profile discovery, credential resolution, logged IoT/STS/data-plane calls (including listing named shadows), endpoint discovery |
-| `src/provision.rs` | Certificate creation workflow, default policy template, local credential storage |
-| `src/mqtt.rs` | MQTT 3.1.1 and 5 connections over mTLS (rumqttc + rustls), state machine, packet descriptions |
-| `src/certs.rs` | PEM certificate/key parsing, certificate ID (SHA-256 of DER) |
 | `src/theme.rs` | Glass design tokens (from `assets/theme.json`), live reload, painted background, shared widgets, contrast tests |
 | `src/fonts.rs` | Loads the system UI font at runtime, with egui's fonts as fallbacks |
 | `src/icons.rs` | Icon glyphs, with a test that every UI glyph exists in the bundled fonts |
-| `src/packet_log.rs` | Bounded packet log and payload formatting |
-| `src/validators.rs` | Client ID, endpoint, and topic validation |
-| `src/error.rs` | Categorized errors with details and suggested actions |
-| `src/paths.rs` | Platform home and cache directories |
-| `scripts/` | `dev.py` (rebuild and relaunch on save), `package.py` (release archives), `generate_notice.py`, `draw_icon.py` and `make_icons.py` (app icon) |
+| `scripts/` | `dev.py` (rebuild and relaunch on save), `package.py` (release archives), `generate_notice.py`, `wasm.sh` (WebAssembly builds), `draw_icon.py` and `make_icons.py` (app icon) |
 | `build.rs` | Embeds the icon in the Windows `.exe` |
-| `assets/` | Amazon Root CA 1–4 (TLS trust anchors, plus the Mozilla root set for custom domains) and `theme.json` design tokens |
+| `assets/` | The app icon and `theme.json` design tokens. The Amazon root CAs are in `crates/iot-core/assets/` |
 
 ## Releasing
 
@@ -178,8 +208,13 @@ Releases are built and published by
    git push origin v0.1.0
    ```
 3. The workflow builds macOS (universal), Linux (x86_64 and arm64), and Windows (x86_64) in
-   parallel. It then publishes a GitHub release with the archives, `SHA256SUMS`, and release
-   notes generated from the merged pull requests. Follow its progress in the **Actions** tab.
+   parallel, plus the WebAssembly builds. The `js` job runs the WebAssembly and JavaScript
+   tests, then `scripts/package.py --js` writes one npm-installable `<crate>-<version>.tgz`
+   per package (web, bundler, and Node builds, size-optimized). The `web` job tests the demo
+   web app in headless Chrome, then `scripts/package.py --web` zips the built site as
+   `mqtt-test-client-web-<version>.zip`. The workflow then publishes a GitHub release with the
+   archives, the packages, the web app, `SHA256SUMS`, and release notes generated from the
+   merged pull requests. Follow its progress in the **Actions** tab.
 
 Notes:
 

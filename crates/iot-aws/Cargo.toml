@@ -1,0 +1,72 @@
+# Copyright 2026 Nick Volgas
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "iot-aws"
+description = "AWS IoT control-plane calls (discovery, Things, policies, certificate provisioning) with request logging."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+iot-core.workspace = true
+iot-policy.workspace = true
+aws-sdk-iot.workspace = true
+aws-sdk-sts.workspace = true
+aws-sdk-iotdataplane.workspace = true
+aws-credential-types.workspace = true
+aws-types.workspace = true
+aws-smithy-async.workspace = true
+aws-sigv4.workspace = true
+serde_json.workspace = true
+jiff.workspace = true
+web-time.workspace = true
+# Test support (feature "test-support"): canned AWS responses with no network.
+aws-smithy-http-client = { workspace = true, optional = true }
+aws-smithy-types = { workspace = true, optional = true }
+http = { workspace = true, optional = true }
+
+
+# Native: the default credential chain (profiles, SSO, IMDS, ...), tokio timers, and the
+# rustls HTTPS client.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+aws-config.workspace = true
+aws-sdk-iot = { workspace = true, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-sts = { workspace = true, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-iotdataplane = { workspace = true, features = ["default-https-client", "rt-tokio"] }
+aws-smithy-async = { workspace = true, features = ["rt-tokio"] }
+
+# Browser: a fetch() HTTP client and JavaScript clock and timers (see the browser module).
+[target.'cfg(target_family = "wasm")'.dependencies]
+aws-smithy-runtime-api.workspace = true
+aws-smithy-types.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+js-sys.workspace = true
+web-sys = { workspace = true, features = ["Headers", "Request", "RequestInit", "Response"] }
+send_wrapper.workspace = true
+
+[features]
+test-support = ["dep:aws-smithy-http-client", "dep:aws-smithy-types", "dep:http", "aws-credential-types/test-util"]
+
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+aws-credential-types = { workspace = true, features = ["test-util"] }
+aws-smithy-http-client.workspace = true
+aws-smithy-types.workspace = true
+http.workspace = true
+tempfile.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+
+# Runs tests/browser.rs in Node: scripts/wasm.sh test.
+[target.'cfg(target_family = "wasm")'.dev-dependencies]
+wasm-bindgen-test.workspace = true
+# The test binary is the final binary, so it turns on jiff's JavaScript clock (log timestamps).
+jiff = { workspace = true, features = ["js"] }
+
+[lints]
+workspace = true

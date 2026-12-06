@@ -1,0 +1,47 @@
+<!doctype html>
+<!-- Copyright 2026 Nick Volgas. SPDX-License-Identifier: Apache-2.0 -->
+<!-- Runs the WebAssembly packages in a real browser; see browser-smoke.mjs. -->
+<html><head><meta charset="utf-8"><title>wasm smoke</title></head>
+<body><pre id="result">running</pre>
+<script type="module">
+  import initAws, { AwsSession } from "/wasm/iot-aws-js/iot_aws_js.js";
+  import initMqtt, { connectWebSocket } from "/wasm/iot-mqtt-js/iot_mqtt_js.js";
+  // The result goes back to the test's server (and onto the page, for a person watching).
+  const realFetch = globalThis.fetch.bind(globalThis);
+  const out = (value) => {
+    document.getElementById("result").textContent = JSON.stringify(value);
+    realFetch("/result", { method: "POST", body: JSON.stringify(value) });
+  };
+  const params = new URLSearchParams(location.search);
+  const steps = [];
+  try {
+    await Promise.all([initAws(), initMqtt()]);
+    steps.push("loaded");
+    // AWS: no network. STS answers from a fake fetch; signing uses the browser's clock.
+    globalThis.fetch = async () => new Response(
+      `<GetCallerIdentityResponse><GetCallerIdentityResult><Arn>arn:aws:iam::123456789012:role/Dev</Arn>
+       <UserId>X</UserId><Account>123456789012</Account></GetCallerIdentityResult>
+       <ResponseMetadata><RequestId>r</RequestId></ResponseMetadata></GetCallerIdentityResponse>`,
+      { status: 200, headers: { "content-type": "text/xml" } });
+    const aws = await AwsSession.open(
+      { access_key_id: "AKIDEXAMPLE", secret_access_key: "not-a-real-secret", session_token: "browser-token" },
+      "us-east-1");
+    const signed = await aws.mqttWebSocketUrl("abc-ats.iot.us-east-1.amazonaws.com");
+    steps.push(aws.account === "123456789012" ? "aws session" : "aws session without account");
+    if (/X-Amz-Signature=[0-9a-f]{64}/.test(signed) && signed.includes("X-Amz-Security-Token=browser-token")) steps.push("presigned");
+
+    // MQTT over the browser's WebSocket to the local fake broker.
+    const events = [];
+    const mqtt = connectWebSocket(params.get("ws"), { client_id: "browser-1" }, (e) => events.push(e));
+    const until = async (check) => { for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => setTimeout(r, 25)); return check(); };
+    if (await until(() => mqtt.state === "connected")) steps.push("connected");
+    mqtt.subscribe("smoke/#", 1);
+    mqtt.publish("smoke/1", "from the browser", 1);
+    if (await until(() => events.some((e) => e.type === "message" && e.text === "from the browser"))) steps.push("echo");
+    mqtt.disconnect();
+    if (await until(() => mqtt.state === "disconnected")) steps.push("disconnected");
+    out({ ok: true, steps, userAgent: navigator.userAgent });
+  } catch (e) {
+    out({ ok: false, steps, error: String(e && e.message || e) });
+  }
+</script></body></html>
