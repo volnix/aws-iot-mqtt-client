@@ -4,7 +4,8 @@
 #
 # WebAssembly checks for the component crates.
 #
-#   scripts/wasm.sh build   build every browser-capable crate for wasm32-unknown-unknown
+#   scripts/wasm.sh build   build every browser-capable crate for wasm32-unknown-unknown, after
+#                           checking the JavaScript packages have no UI or native-only crates
 #   scripts/wasm.sh test    run the WebAssembly tests in Node, then the JavaScript tests of the
 #                           packed bindings
 #   scripts/wasm.sh pack [web|bundler|nodejs]
@@ -23,6 +24,22 @@ CRATES="iot-core iot-certs iot-policy iot-shadow iot-kit iot-aws iot-policy-js i
 WASM_TESTS="iot-aws:browser iot-policy-js:js iot-kit-js:js iot-shadow-js:js iot-aws-js:js"
 # JavaScript binding crates. Each has JavaScript tests in crates/<crate>/js/*.test.mjs.
 JS_CRATES="iot-policy-js iot-kit-js iot-shadow-js iot-aws-js iot-mqtt-js"
+
+# The JavaScript packages carry functionality only: no UI, windowing, or native-only crates.
+# Fails if any of them is in a package's dependency graph for the browser.
+check_functionality_only() {
+    banned='^(egui|eframe|egui[-_].*|epaint.*|emath|ecolor|winit|glow|glutin.*|wgpu.*|rfd|accesskit.*|window-vibrancy|raw-window-handle|objc2.*|mio|aws-lc-sys|iot-mqtt)$'
+    for crate in $JS_CRATES; do
+        found=$(cargo tree --locked -p "$crate" --target wasm32-unknown-unknown -e normal,build \
+            --prefix none | awk '{print $1}' | sort -u | grep -E "$banned" || true)
+        if [ -n "$found" ]; then
+            echo "$crate depends on UI or native-only crates:" >&2
+            echo "$found" >&2
+            exit 1
+        fi
+    done
+    echo "ok: no UI or native-only crates in the JavaScript packages"
+}
 
 # Shrinks a .wasm file in place with binaryen's wasm-opt. Set WASM_OPT=require (CI and
 # releases do) to fail when wasm-opt is missing instead of skipping.
@@ -57,6 +74,7 @@ pack() {
 
 case "${1:-build}" in
 build)
+    check_functionality_only
     for crate in $CRATES; do
         echo "== $crate"
         cargo build --locked -p "$crate" --target wasm32-unknown-unknown

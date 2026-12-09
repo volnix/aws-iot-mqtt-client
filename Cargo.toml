@@ -109,8 +109,8 @@ iot-shadow.workspace = true
 iot-kit.workspace = true
 iot-aws.workspace = true
 iot-mqtt.workspace = true
-eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "persistence", "accesskit", "clipboard"] }
-egui = { version = "0.37", features = ["monochrome_emoji_fonts"] }
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "persistence", "accesskit", "clipboard"] }
+egui = { version = "0.38", features = ["monochrome_emoji_fonts"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync"] }
 rustls.workspace = true
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
@@ -142,7 +142,7 @@ rcgen.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util", "net", "io-util"] }
 # Drives the UI in tests: finds widgets by label and clicks or types into them.
-egui_kittest = "0.37"
+egui_kittest = "0.38"
 
 # The desktop app: fat link-time optimization and one codegen unit remove unused code (the AWS
 # SDK has a lot) and shrink the binary by almost half, at the cost of a slower release build.
