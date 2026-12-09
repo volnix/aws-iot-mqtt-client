@@ -75,8 +75,9 @@ policy**. It's free; you pay AWS for the IoT Core usage
 The app's logic (policy simulator, MQTT client, AWS calls, shadows, connection kits) is a set of
 Rust crates that also build for WebAssembly, with JavaScript/TypeScript packages. The
 [demo web app](examples/mqtt-test-client) connects to AWS IoT Core from a browser using only
-those packages; its README shows how to run it. See
-[docs/architecture.md](docs/architecture.md) for the design.
+those packages; its README shows how to run it. The [JavaScript API](docs/javascript-api.md)
+lists what the packages do (MQTT, packet logs, subscriptions, connection info, policy
+simulation) and how to call it. See [docs/architecture.md](docs/architecture.md) for the design.
 
 ## Build from source
 

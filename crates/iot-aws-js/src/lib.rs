@@ -12,6 +12,8 @@
 //!   (entry) => console.log(entry.direction, entry.kind, entry.details), // optional API log
 //! );
 //! const { things } = await session.listThings();
+//! const { connected } = await session.getConnection(endpoint, "my-client");
+//! const subscriptions = await session.listSubscriptions(endpoint, "my-client");
 //! ```
 //!
 //! Failed calls reject with an `Error` that also has `category` ("Credential", "Network",
@@ -151,6 +153,52 @@ pub struct Endpoint {
 pub struct EndpointList {
     pub endpoints: Vec<Endpoint>,
     pub warning: Option<String>,
+}
+
+/// The broker's view of a client connection (`GetConnection`). Times are ISO 8601 UTC.
+#[derive(Debug, Serialize, Tsify)]
+pub struct ConnectionInfo {
+    pub client_id: Option<String>,
+    pub thing_name: Option<String>,
+    pub connected: bool,
+    pub clean_session: bool,
+    pub keep_alive_secs: i32,
+    pub session_expiry_secs: i64,
+    pub connected_since: Option<String>,
+    pub disconnected_since: Option<String>,
+    pub disconnect_reason: Option<String>,
+    /// `ip:port` of the client, when socket information was requested and authorized.
+    pub source: Option<String>,
+    /// `ip:port` of the AWS IoT endpoint.
+    pub target: Option<String>,
+    pub vpc_endpoint_id: Option<String>,
+}
+
+impl From<iot_aws::ConnectionInfo> for ConnectionInfo {
+    fn from(c: iot_aws::ConnectionInfo) -> Self {
+        let utc = |t: Option<jiff::ZonedDateTime>| t.map(|t| t.timestamp().to_string());
+        ConnectionInfo {
+            client_id: c.client_id,
+            thing_name: c.thing_name,
+            connected: c.connected,
+            clean_session: c.clean_session,
+            keep_alive_secs: c.keep_alive_secs,
+            session_expiry_secs: c.session_expiry_secs,
+            connected_since: utc(c.connected_since),
+            disconnected_since: utc(c.disconnected_since),
+            disconnect_reason: c.disconnect_reason,
+            source: c.source,
+            target: c.target,
+            vpc_endpoint_id: c.vpc_endpoint_id,
+        }
+    }
+}
+
+/// One subscription the broker holds for a client (`ListSubscriptions`).
+#[derive(Debug, Serialize, Tsify)]
+pub struct SubscriptionInfo {
+    pub topic_filter: String,
+    pub qos: i32,
 }
 
 /// A new certificate and its keys. AWS returns the private key only once: store it now.
@@ -301,6 +349,52 @@ impl AwsSession {
                 .map(JsValue::from)
                 .collect::<js_sys::Array>()
                 .into())
+        })
+    }
+
+    /// The broker's view of a client's connection: whether it's connected, its session
+    /// settings, and (with `includeSocketInformation`) its source address. `dataEndpoint` is the
+    /// account's default endpoint hostname (from `listDataEndpoints`).
+    #[wasm_bindgen(js_name = getConnection, unchecked_return_type = "Promise<ConnectionInfo>")]
+    pub fn get_connection(
+        &self,
+        data_endpoint: String,
+        client_id: String,
+        #[wasm_bindgen(unchecked_optional_param_type = "boolean")]
+        include_socket_information: Option<bool>,
+    ) -> js_sys::Promise {
+        let session = self.session.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let info = session
+                .get_connection(
+                    Some(&data_endpoint),
+                    &client_id,
+                    include_socket_information.unwrap_or(false),
+                )
+                .await
+                .map_err(js_error)?;
+            to_js(&ConnectionInfo::from(info))
+        })
+    }
+
+    /// Every subscription the broker holds for the client, sorted by topic filter.
+    /// `dataEndpoint` is the account's default endpoint hostname.
+    #[wasm_bindgen(js_name = listSubscriptions, unchecked_return_type = "Promise<SubscriptionInfo[]>")]
+    pub fn list_subscriptions(&self, data_endpoint: String, client_id: String) -> js_sys::Promise {
+        let session = self.session.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let subs = session
+                .list_subscriptions(Some(&data_endpoint), &client_id)
+                .await
+                .map_err(js_error)?;
+            let array = js_sys::Array::new();
+            for sub in subs {
+                array.push(&to_js(&SubscriptionInfo {
+                    topic_filter: sub.topic_filter,
+                    qos: sub.qos,
+                })?);
+            }
+            Ok(array.into())
         })
     }
 
