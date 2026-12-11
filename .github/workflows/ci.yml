@@ -119,7 +119,7 @@ jobs:
       - name: Install binaryen (wasm-opt)
         run: scripts/install-binaryen.sh >> "$GITHUB_PATH"
       # The JavaScript tests use Node's built-in WebSocket client (Node 22 or later).
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Install wasm-bindgen-test-runner (the wasm-bindgen version in Cargo.lock)
