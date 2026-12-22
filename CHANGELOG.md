@@ -7,6 +7,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`getConnection` and `listSubscriptions` in `iot-aws-js`:** the broker's view of a client's
+  connection and its subscriptions, so a web app can do everything the desktop app's
+  connection panel does. `docs/javascript-api.md` lists every capability the JavaScript
+  packages expose and how to call it.
+- `scripts/wasm.sh build` fails if a UI, windowing, or native-only crate gets into a
+  JavaScript package's dependencies.
+
+### Changed
+
+- Updated to egui, eframe, and egui_kittest 0.38, and all other dependencies to their latest
+  compatible versions.
+
+### Security
+
+- Updated `serde_json` to 1.0.157, which fixes RUSTSEC-2026-0649 and two related advisories
+  (`RawValue` validation, stack overflow on untrusted input, and a non-UTF-8 error message).
+
 ## [2.0.0] - 2026-12-05
 
 The app's logic is now reusable Rust crates that also build for WebAssembly, with a new look and

@@ -32,6 +32,14 @@ const routes = [
   ["GET", /\/things\/missing$/, () =>
     json({ message: "Thing missing cannot be found." }, 404, { "x-amzn-errortype": "ResourceNotFoundException" })],
   ["GET", /\/things\/sensor-1$/, () => json({ thingName: "sensor-1", thingArn: `arn:aws:iot:us-east-1:${ACCOUNT}:thing/sensor-1` })],
+  ["GET", /\/connections\/sensor-1\/subscriptions/, () => json({
+    subscriptions: [{ topicFilter: "z/#", qos: 1 }, { topicFilter: "a/+", qos: 0 }],
+  })],
+  ["GET", /\/connections\/sensor-1(\?|$)/, () => json({
+    clientId: "sensor-1", thingName: "sensor-1", connected: true, cleanSession: false,
+    keepAliveDuration: 30, sessionExpiry: 3600, connectedSince: 1700000000000,
+    sourceIp: "203.0.113.5", sourcePort: 51234, targetIp: "198.51.100.7",
+  })],
   ["GET", /\/policies(\?|$)/, () => json({ policies: [{ policyName: "b" }, { policyName: "a" }] })],
   ["GET", /\/policies\/a$/, () => json({ policyName: "a", defaultVersionId: "1", policyDocument: '{"Version":"2012-10-17","Statement":[]}' })],
   ["POST", /\/policies\/new-policy$/, () => json({ policyName: "new-policy", policyArn: `arn:aws:iot:us-east-1:${ACCOUNT}:policy/new-policy` })],

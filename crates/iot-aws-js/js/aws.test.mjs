@@ -56,6 +56,27 @@ test("reads Things, endpoints, and policies", async () => {
   assert.match(await session.getPolicyDocument("a"), /"Version": "2012-10-17"/);
 });
 
+test("reads the broker's view of a connection and its subscriptions", async () => {
+  const requests = installFakeAws();
+  const session = await AwsSession.open(credentials, "us-east-1");
+  const endpoint = "abc-ats.iot.us-east-1.amazonaws.com";
+
+  const info = await session.getConnection(endpoint, "sensor-1", true);
+  assert.equal(info.connected, true);
+  assert.equal(info.clean_session, false);
+  assert.equal(info.keep_alive_secs, 30);
+  assert.equal(info.session_expiry_secs, 3600);
+  assert.equal(info.connected_since, "2023-11-14T22:13:20Z");
+  assert.equal(info.disconnected_since, undefined); // absent fields are undefined
+  assert.equal(info.source, "203.0.113.5:51234");
+  assert.ok(requests.some((r) => r.url.includes("includeSocketInformation=true")));
+
+  assert.deepEqual(await session.listSubscriptions(endpoint, "sensor-1"), [
+    { topic_filter: "a/+", qos: 0 },
+    { topic_filter: "z/#", qos: 1 },
+  ]);
+});
+
 test("failed calls reject with a categorized Error", async () => {
   installFakeAws();
   const session = await AwsSession.open(credentials, "us-east-1");
@@ -105,6 +126,10 @@ test("the TypeScript declarations describe the API", () => {
     "provisionCertificate(identity: Identity, policy: PolicyToAttach): Promise<Provisioned>",
     "export interface HostCredentials",
     "mqttWebSocketUrl(endpoint: string): Promise<string>",
+    "getConnection(data_endpoint: string, client_id: string, include_socket_information?: boolean): Promise<ConnectionInfo>",
+    "listSubscriptions(data_endpoint: string, client_id: string): Promise<SubscriptionInfo[]>",
+    "export interface ConnectionInfo",
+    "export interface SubscriptionInfo",
   ]) {
     assert.ok(dts.includes(declaration), `missing: ${declaration}`);
   }
