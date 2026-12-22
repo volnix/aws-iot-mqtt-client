@@ -329,7 +329,7 @@ fn style_for(theme: Theme, tokens: &Tokens) -> egui::Style {
     v.faint_bg_color = p.inset;
     v.extreme_bg_color = p.inset;
     v.text_edit_bg_color = Some(p.inset);
-    v.code_bg_color = p.inset;
+    v.code.bg_color = p.inset;
     v.warn_fg_color = p.warn;
     v.error_fg_color = p.err;
     v.hyperlink_color = p.accent;
@@ -338,7 +338,8 @@ fn style_for(theme: Theme, tokens: &Tokens) -> egui::Style {
     v.button_frame = true;
     v.collapsing_header_frame = false;
     v.indent_has_left_vline = false;
-    v.striped = false;
+    v.grid.striped = false;
+    v.table.striped = false;
 
     let w = &mut v.widgets;
     for state in [

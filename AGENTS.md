@@ -30,6 +30,10 @@ python3 scripts/generate_notice.py --check   # only fails if dependencies change
   `crates/` (see [docs/architecture.md](docs/architecture.md)).
   - Keep logic in the components and UI in the app. A component must not depend on egui,
     the app, or a specific host.
+  - The JavaScript packages (`crates/*-js`) are functionality only: no UI, windowing, or
+    drawing crate may be in their dependency graph. `scripts/wasm.sh build` checks this.
+    New capabilities go in a component crate and its `-js` binding, listed in
+    `docs/javascript-api.md`.
   - Every crate except `iot-mqtt` must build for `wasm32-unknown-unknown`: run
     `scripts/wasm.sh build`. In those crates, don't use `std::time::Instant` or
     `SystemTime::now()` (they panic in a browser); take the time as a parameter or use
@@ -98,13 +102,13 @@ python3 scripts/generate_notice.py --check   # only fails if dependencies change
 - **Versioning:** a release tag must match the `Cargo.toml` version, and `scripts/package.py`
   enforces it.
 
-## UI conventions (egui 0.37)
+## UI conventions (egui 0.38)
 
-- **egui 0.37 API:** it differs from most online examples:
+- **egui 0.38 API:** it differs from most online examples:
   - `eframe::App::ui` (not `update`).
   - `egui::Panel::left/top/bottom(..).show(ui, ..)`.
   - `egui::Id::unique` (`Id::new` is deprecated).
-  - When unsure, read the source under `~/.cargo/registry/src/*/egui-0.37.*`.
+  - When unsure, read the source under `~/.cargo/registry/src/*/egui-0.38.*`.
 - **Colors:**
   - Never hard-code colors. Use `theme::Palette::of(ui)` and `theme::metrics(ui)`.
   - New colors go in `assets/theme.json` for both `light` and `dark`.
