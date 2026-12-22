@@ -479,7 +479,7 @@ dependencies = [
 
 [[package]]
 name = "aws-iot-mqtt-client"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "aws-config",
  "eframe",
@@ -2571,7 +2571,7 @@ dependencies = [
 
 [[package]]
 name = "iot-aws"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -2603,7 +2603,7 @@ dependencies = [
 
 [[package]]
 name = "iot-aws-js"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "aws-credential-types",
  "iot-aws",
@@ -2622,7 +2622,7 @@ dependencies = [
 
 [[package]]
 name = "iot-certs"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "iot-core",
  "rustls-pki-types",
@@ -2632,7 +2632,7 @@ dependencies = [
 
 [[package]]
 name = "iot-core"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "jiff",
  "proptest",
@@ -2646,7 +2646,7 @@ dependencies = [
 
 [[package]]
 name = "iot-kit"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "iot-core",
  "rcgen",
@@ -2660,7 +2660,7 @@ dependencies = [
 
 [[package]]
 name = "iot-kit-js"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "iot-core",
  "iot-kit",
@@ -2674,7 +2674,7 @@ dependencies = [
 
 [[package]]
 name = "iot-mqtt"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "iot-core",
  "iot-mqtt-core",
@@ -2690,7 +2690,7 @@ dependencies = [
 
 [[package]]
 name = "iot-mqtt-core"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bytes",
  "iot-core",
@@ -2705,7 +2705,7 @@ dependencies = [
 
 [[package]]
 name = "iot-mqtt-js"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "iot-core",
  "iot-mqtt-core",
@@ -2722,7 +2722,7 @@ dependencies = [
 
 [[package]]
 name = "iot-policy"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "iot-core",
  "proptest",
@@ -2734,7 +2734,7 @@ dependencies = [
 
 [[package]]
 name = "iot-policy-js"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "iot-policy",
  "js-sys",
@@ -2746,7 +2746,7 @@ dependencies = [
 
 [[package]]
 name = "iot-shadow"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2757,7 +2757,7 @@ dependencies = [
 
 [[package]]
 name = "iot-shadow-js"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "iot-shadow",
  "js-sys",

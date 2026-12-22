@@ -7,6 +7,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-22
+
+Security and dependency updates, and broker connection details in the JavaScript packages.
+
 ### Added
 
 - **`getConnection` and `listSubscriptions` in `iot-aws-js`:** the broker's view of a client's
